@@ -6,9 +6,12 @@ import os
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
 import pytest
 
+from e3app import whatres
 from e3app import whatres_residues as geometry
 from e3app.errors import AppError
 from e3app.whatres import run_whatres_command
@@ -46,6 +49,31 @@ def test_geometry_process_uses_private_native_model_and_space_free_reference(
         geometry.score_residue_geometry(directory=local_whatres, content=cif, filename="model.cif",
                                         expected_sha256=measured.model_sha256)
     assert not list(local_whatres.rglob("local_quality_report.tsv"))
+
+
+def test_scores_follow_symlinked_model_and_installation_paths(
+    *, local_whatres: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read the staged model when the child sees a different spelling of its working path."""
+    physical = tmp_path / "physical scratch"
+    physical.mkdir()
+    alias = tmp_path / "tmp"
+    alias.symlink_to(physical, target_is_directory=True)
+    install = tmp_path / "linked WhatRes"
+    install.symlink_to(local_whatres, target_is_directory=True)
+
+    with TemporaryDirectory(dir=alias) as parent:
+        residue_scratch = TemporaryDirectory(dir=parent)
+        model_scratch = TemporaryDirectory(dir=parent)
+        monkeypatch.setattr(geometry, "TemporaryDirectory", Mock(return_value=residue_scratch))
+        monkeypatch.setattr(whatres, "TemporaryDirectory", Mock(return_value=model_scratch))
+        residues = geometry.score_residue_geometry(directory=install, content=PDB, filename="m.pdb")
+        model = whatres.score_whatres(directory=install, content=PDB, filename="m.pdb")
+        assert not list(Path(parent).iterdir())
+
+    assert [row["residue_score"] for row in residues.rows] == [30.25, 12.25]
+    assert (model.realism, model.apparent_resolution) == (42.5, 2.35)
+    assert model.model_sha256 == residues.model_sha256 == sha256(PDB).hexdigest()
 
 
 def test_quality_command_failure_and_invalid_options(

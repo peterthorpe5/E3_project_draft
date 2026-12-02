@@ -4,6 +4,15 @@ This changelog consolidates the package's historical release notes. Entries are 
 
 <!-- generated-by: consolidate_release_notes.py -->
 
+## v0.23.22
+
+- Fix a macOS test failure by checking that WhatRes opened the expected file
+  through either spelling of a symlinked temporary directory. Add a regression
+  test for whole-model and per-residue scoring through symlinks.
+- Give the HOG membership flag an explicit boolean type before filling missing
+  values in the threshold explorer.
+- Document how seed selection and domain scoring affected Arabidopsis cereblon.
+
 ## v0.23.21
 
 - Resolve a searched protein to its recorded HOG, with group and member evidence for the original ranking.

@@ -422,6 +422,7 @@ def test_threshold_sql_is_bounded_and_informative(threshold_db: Path) -> None:
         )
 
 
+@pytest.mark.filterwarnings("error::FutureWarning")
 def test_threshold_hog_annotations_include_lineage_and_composition(
     threshold_db: Path,
 ) -> None:
@@ -450,7 +451,9 @@ def test_threshold_hog_annotations_include_lineage_and_composition(
     assert enriched.loc[0, "hog_member_count"] == 2
     assert enriched.loc[0, "hog_species_count"] == 2
     assert enriched.loc[1, "human_hog_representatives"] == ""
-    assert not enriched.loc[1, "hog_membership_available"]
+    membership = enriched["hog_membership_available"]
+    assert membership.dtype == bool
+    assert membership.tolist() == [True, False]
     with pytest.raises(AppError, match="between 1 and 10000"):
         build_threshold_hog_annotation_query(
             membership_columns=("group_id", "species", "raw_identifier"),
@@ -461,6 +464,20 @@ def test_threshold_hog_annotations_include_lineage_and_composition(
             membership_columns=("group_id",),
             group_count=1,
         )
+
+
+@pytest.mark.filterwarnings("error::FutureWarning")
+def test_threshold_hog_enrichment_preserves_recorded_flags(*, threshold_db: Path) -> None:
+    """Keep explicit membership decisions when other HOG fields are added."""
+    frame = pd.DataFrame(data={
+        "primary_group_id": ["N0.HOG0001", "N0.HOG0001", "N0.HOG0004"],
+        "hog_membership_available": [True, False, pd.NA],
+    })
+    with open_read_only(threshold_db) as connection:
+        enriched = enrich_threshold_results(connection=connection, frame=frame)
+    membership = enriched["hog_membership_available"]
+    assert membership.dtype == bool
+    assert membership.tolist() == [True, False, False]
 
 
 def test_threshold_hog_enrichment_has_stable_unavailable_fields() -> None:

@@ -1181,7 +1181,7 @@ def enrich_threshold_results(
             ).fillna(0).astype("Int64")
     if "hog_membership_available" in enriched.columns:
         enriched["hog_membership_available"] = (
-            enriched["hog_membership_available"].fillna(False).astype(bool)
+            enriched["hog_membership_available"].astype("boolean").fillna(False).astype(bool)
         )
     return enriched
 

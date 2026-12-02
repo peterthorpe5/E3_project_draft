@@ -44,9 +44,10 @@ parser.add_argument("--features-out", type=Path, required=True)
 args = parser.parse_args()
 structure_id = args.structure.stem
 assert b"ATOM  " in args.structure.read_bytes()
-assert Path(os.environ["WHATRES_FEATURES"]).parent == Path.cwd() / "whatres-features"
-assert Path(os.environ["WHATRES_MODELS_DIR"]) == Path.cwd() / "models"
-assert Path(os.environ["TMPDIR"]) == args.structure.parent
+executable = Path.cwd() / "whatres-features/whatres-features"
+assert Path(os.environ["WHATRES_FEATURES"]).samefile(executable)
+assert Path(os.environ["WHATRES_MODELS_DIR"]).samefile(Path.cwd() / "models")
+assert Path(os.environ["TMPDIR"]).samefile(args.structure.parent)
 args.features_out.write_text(
     f"id\tqc_n_residues\tsurf_n_chains\tdist_test\n{structure_id}\t2\t1\t1\n",
     encoding="utf-8",
@@ -64,7 +65,8 @@ from pathlib import Path
 
 assert sys.argv[1:] == ["-do", "pdb_quality_check", "-in", "model.list", "-opt", "Options.txt"]
 model = Path(Path("model.list").read_text().strip())
-assert model.parent == Path.cwd() and b" CB " in model.read_bytes()
+assert model.samefile(Path.cwd() / "e3_model.pdb")
+assert b" CB " in model.read_bytes()
 assert "<qc_reference_db>reference.bin;" in Path("Options.txt").read_text()
 assert Path("reference.bin").is_file()
 Path("local_quality_report.tsv").write_text(

@@ -452,7 +452,7 @@ Under **Candidate discovery → Expression**, use **Look up by** to select a pro
 
 In a structure or pair review, open **Model geometry (WhatRes)**, choose a member and retrieve the AlphaFold Database model or supply a coordinate file. **Full-atom 3D model, quality and trimming** shows the atomic model, original file download, per-chain display controls and local pLDDT where available. The same viewer opens for prepared HOG members, linked features and ESMFold models. The archived pair keeps its alignment when confidence can be transferred from matching coordinates. The native viewer is available independently of the optional WhatRes installation.
 
-The Q5E916 example documents the domain correction, original ranking and both pocket choices. [Worked HOG example](docs/Q5E916.md) · [Dundee rebuild](../e3_end_to_end_workflow/docs/FULL_RELEASE_DUNDEE.md)
+The Q5E916 example lists the domain families used in scoring and explains how the original ranking and both pocket choices can be traced to the release data. [Worked HOG example and domain catalogue](docs/Q5E916.md) · [Dundee rebuild](../e3_end_to_end_workflow/docs/FULL_RELEASE_DUNDEE.md)
 
 ## WhatRes model geometry
 
