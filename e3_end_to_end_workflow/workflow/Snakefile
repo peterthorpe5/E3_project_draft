@@ -27,7 +27,8 @@ GENERIC_STAGE_NAMES = [
     stage
     for stage in STAGE_NAMES
     if not (
-        (stage == "09_ligandability" and DISTRIBUTED_LIGANDABILITY)
+        stage == "07_expression"
+        or (stage == "09_ligandability" and DISTRIBUTED_LIGANDABILITY)
         or (
             stage == "09b_structural_alignment"
             and DISTRIBUTED_STRUCTURAL_ALIGNMENT
@@ -313,6 +314,34 @@ if DISTRIBUTED_STRUCTURAL_ALIGNMENT:
             e3-workflow run-stage --config {params.config:q} \
                 --stage 09b_structural_alignment --verbose 2>&1 | tee {log:q}
             """
+
+
+rule run_expression:
+    input:
+        stage_inputs
+    output:
+        manifest=str(RUN_ROOT / "{stage}" / "stage_manifest.json"),
+        report=str(RUN_ROOT / "{stage}" / "report" / "stage_report.html")
+    params:
+        config=str(CONFIG_PATH)
+    threads:
+        E3_CONFIG.stage("07_expression").threads
+    resources:
+        mem_mb=E3_CONFIG.stage("07_expression").memory_mb,
+        runtime=E3_CONFIG.stage("07_expression").runtime_minutes
+    log:
+        str(RUN_ROOT / "workflow_logs" / "{stage}.snakemake.log")
+    conda:
+        "../environment.yml"
+    wildcard_constraints:
+        stage="07_expression"
+    shell:
+        """
+        set -o pipefail
+        e3-workflow run-stage --config {params.config:q} --stage {wildcards.stage:q} \
+            --allocated-threads {threads} --allocated-memory-mb {resources.mem_mb} \
+            --allocated-runtime-minutes {resources.runtime} --verbose 2>&1 | tee {log:q}
+        """
 
 
 rule run_stage:

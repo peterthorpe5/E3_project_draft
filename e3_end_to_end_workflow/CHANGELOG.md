@@ -4,6 +4,12 @@ This changelog consolidates the package's historical release notes. Entries are 
 
 <!-- generated-by: consolidate_release_notes.py -->
 
+## v0.17.2
+
+- Give the Dundee expression worker an independent Snakemake allocation. The default full-release request is 8 CPU threads, 256000 MB and 24 hours, with up to 150 eligible jobs across the workflow.
+- Add a guarded unlock and same-configuration resume for interrupted Dundee runs. Record the effective Stage 07 budget in its log, benchmark and manifest.
+- Stream the expression identifier TSV and scan a typed Parquet copy for mapping. Record progress through Atlas validation, identifier mapping and tissue measurement assembly.
+
 ## v0.17.1
 
 - Accept explicit InterPro catalogue entries and credit direct or integrated IPR034750 as cereblon substrate-receptor evidence.

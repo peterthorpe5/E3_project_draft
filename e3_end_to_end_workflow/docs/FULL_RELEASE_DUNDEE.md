@@ -2,6 +2,46 @@
 
 The app reads published scores and expression tables. Correcting the biochemical catalogue changes those results when the workflow regenerates them. Keep the existing All-1972 configuration, DuckDB and review bundles in place. Use a new run directory and keep the inputs from the original cluster installation accessible.
 
+## Recover an interrupted run
+
+The 2 December All-1972 run stopped in `07_expression`. Slurm recorded an out-of-memory kill for the Python worker in step `634747.0` after 18 minutes 28 seconds. The worker had requested 16000 MB and two CPU threads. The last retained application log records DuckDB setup. The operation running when Slurm killed the process is unknown.
+
+Once workflow v0.17.2 is on `main`, run the following commands on a Dundee login node. The launcher defaults to the existing `grant_aligned_all1972_cult_rnaseq_20261202.yaml`. Its digest is recorded in the upstream manifests, so use that same file for this recovery.
+
+```bash
+cd /gpfs/uod-scale-01/cluster/gjb_lab/pthorpe001/2026_E3_protac/E3_project_draft
+git switch main && git pull --ff-only origin main &&
+  conda run --name e3_end_to_end_workflow python -m pip install --no-deps --editable ./e3_end_to_end_workflow
+```
+
+```bash
+E3_BUILD="$PWD/e3_end_to_end_workflow/scripts/rebuild_full_release_dundee.sh"
+export E3_MAX_JOBS=150 E3_EXPRESSION_THREADS=8
+export E3_EXPRESSION_MEMORY_MB=256000 E3_EXPRESSION_RUNTIME_MINUTES=1440
+bash "$E3_BUILD" unlock && bash "$E3_BUILD" plan && bash "$E3_BUILD" resume
+```
+
+`unlock` invokes Snakemake in the controller’s working directory. It checks the controller and submission locks, the user’s active Slurm jobs in that directory and the run paths in Snakemake’s output locks before releasing them. A failed check stops the three-command sequence. `plan` is a dry run. `resume` requests one new controller and lets Snakemake reuse completed stages. Reserve `prepare` for a fresh run with a new name.
+
+| Setting | Default | Scope |
+| --- | ---: | --- |
+| `E3_MAX_JOBS` | 150 | Upper bound on simultaneous scientific jobs for this controller. The DAG, partition and account limits determine how many run. |
+| `E3_EXPRESSION_MEMORY_MB` | 256000 | Slurm memory requested by the single Stage 07 worker. DuckDB sets its internal memory limit to 192000 MB at this allocation and can spill into the stage directory. |
+| `E3_EXPRESSION_THREADS` | 8 | CPU threads for Stage 07 and its DuckDB connection. |
+| `E3_EXPRESSION_RUNTIME_MINUTES` | 1440 | Stage 07 wall time in minutes, equivalent to 24 hours. |
+
+The existing YAML may display its original 16000 MB budget in the configuration summary. The dry run must show `run_expression`, `--allocated-threads 8` and `--allocated-memory-mb 256000` in the rendered expression job when using the defaults. The higher job limit takes effect when independent pocket and alignment jobs become ready. Each of those jobs uses its own configured resources.
+
+Check the controller and the live worker log from the same shell.
+
+```bash
+bash "$E3_BUILD" status
+E3_RUN="/gpfs/uod-scale-01/cluster/gjb_lab/pthorpe001/2026_E3_protac/analysis/e3_end_to_end_runs/grant_aligned_all1972_cult_rnaseq_20261202"
+tail -n 35 "$E3_RUN/workflow_logs/07_expression.snakemake.log"
+```
+
+After the worker starts, look for the new requested resources and DuckDB limit in that log. After the entire run completes, `bash "$E3_BUILD" verify` checks the release, the two review bundles and the rank comparison with the earlier All-1972 database.
+
 ## Required inputs
 
 - The production All-1972 YAML from the run whose ranking you wish to compare, plus its Stage 10 integrated DuckDB for the before/after report. The September run in the example uses `grant_aligned_corrected_expression_structural_all1972_v0_16_0_20260909.yaml`.

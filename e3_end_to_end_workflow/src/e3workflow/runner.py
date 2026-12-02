@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import time
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -497,17 +498,61 @@ def run_external_command(
         return process.wait()
 
 
-def execute_stage(config: WorkflowConfig, stage_name: str, verbose: bool = False) -> Path:
+def _with_stage_allocation(
+    *, config: WorkflowConfig, stage_name: str, threads: int | None,
+    memory_mb: int | None, runtime_minutes: int | None,
+) -> WorkflowConfig:
+    """Apply the scheduler's execution budget to a single stage in memory.
+
+    Args:
+        config: Run configuration whose digest identifies the scientific inputs.
+        stage_name: Stage receiving the allocation.
+        threads: Allocated CPU threads, or None to use the configured count.
+        memory_mb: Allocated worker memory in MB, or None for the configured value.
+        runtime_minutes: Worker wall-time limit, or None for the configured value.
+
+    Returns:
+        Configuration with the effective stage budget and the original run digest.
+
+    Raises:
+        StageError: If an allocation is not a positive integer.
+    """
+    configured = config.stage(stage_name)
+    budget = {"threads": threads, "memory_mb": memory_mb, "runtime_minutes": runtime_minutes}
+    overrides = {key: value for key, value in budget.items() if value is not None}
+    if not overrides:
+        return config
+    for key, value in overrides.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise StageError(f"Allocated {key} must be a positive integer, got {value!r}")
+    effective = replace(configured, **overrides)
+    stages = tuple(effective if item.name == stage_name else item for item in config.stages)
+    return replace(config, stages=stages)
+
+
+def execute_stage(
+    config: WorkflowConfig, stage_name: str, verbose: bool = False, *,
+    allocated_threads: int | None = None, allocated_memory_mb: int | None = None,
+    allocated_runtime_minutes: int | None = None,
+) -> Path:
     """Execute one stage in a temporary directory and atomically publish it.
 
     Args:
         config: Validated workflow configuration.
         stage_name: Stable stage identifier.
         verbose: Emit DEBUG messages to the console as well as the log.
+        allocated_threads: Optional CPU allocation supplied by the scheduler.
+        allocated_memory_mb: Optional worker memory allocation in MB.
+        allocated_runtime_minutes: Optional worker time limit in minutes.
 
     Returns:
         Formal stage-manifest path.
     """
+    configured_stage = config.stage(stage_name)
+    config = _with_stage_allocation(
+        config=config, stage_name=stage_name, threads=allocated_threads,
+        memory_mb=allocated_memory_mb, runtime_minutes=allocated_runtime_minutes,
+    )
     stage = config.stage(stage_name)
     run_root = config.run_root
     run_root.mkdir(parents=True, exist_ok=True)
@@ -544,6 +589,12 @@ def execute_stage(config: WorkflowConfig, stage_name: str, verbose: bool = False
         logger.info("Evidence mode: %s", stage.evidence_mode)
         logger.info("Prerequisite stages: %s", ", ".join(dependencies) or "controlled inputs")
         logger.info("Temporary stage directory: %s", staging)
+        if stage != configured_stage:
+            logger.info(
+                "Scheduler allocation overrides YAML defaults of %d threads, %d MB and %d minutes",
+                configured_stage.threads, configured_stage.memory_mb,
+                configured_stage.runtime_minutes,
+            )
         logger.info(
             "Requested resources: threads=%d, memory_mb=%d, runtime_minutes=%d",
             stage.threads,
@@ -825,6 +876,12 @@ def execute_stage(config: WorkflowConfig, stage_name: str, verbose: bool = False
             "report": {"path": "report/stage_report.html", "format": "self-contained HTML5"},
             "outputs": outputs_before_report,
         }
+        if stage != configured_stage:
+            summary["configured_resources"] = {
+                "threads": configured_stage.threads,
+                "memory_mb": configured_stage.memory_mb,
+                "runtime_minutes": configured_stage.runtime_minutes,
+            }
         summary["lineage"] = lineage + [
             {
                 key: summary[key]

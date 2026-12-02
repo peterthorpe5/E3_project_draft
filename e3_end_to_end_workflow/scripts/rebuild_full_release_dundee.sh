@@ -15,6 +15,24 @@ environment="${E3_WORKFLOW_ENV:-e3_end_to_end_workflow}"
 account="${E3_SLURM_ACCOUNT:-barton}"
 partition="${E3_SLURM_PARTITION:-barton}"
 conda_cmd=(conda run --no-capture-output --name "$environment")
+max_jobs="${E3_MAX_JOBS:-150}"
+expression_memory="${E3_EXPRESSION_MEMORY_MB:-256000}"
+expression_threads="${E3_EXPRESSION_THREADS:-8}"
+expression_runtime="${E3_EXPRESSION_RUNTIME_MINUTES:-1440}"
+case "${1:-help}" in
+  prepare|plan|submit|resume)
+    for setting in max_jobs expression_memory expression_threads expression_runtime; do
+      if [[ ! "${!setting}" =~ ^[1-9][0-9]*$ ]]; then
+        printf 'Expected a positive integer for %s, received %s\n' "$setting" "${!setting}" >&2
+        exit 2
+      fi
+    done
+    printf 'Dundee job limit %s. Stage 07 requests %s threads, %s MB and %s minutes.\n' \
+      "$max_jobs" "$expression_threads" "$expression_memory" "$expression_runtime"
+    ;;
+esac
+scheduler_args=(--slurm-status-command sacct --set-threads "run_expression=$expression_threads"
+  --set-resources "run_expression:mem_mb=$expression_memory" "run_expression:runtime=$expression_runtime")
 
 case "${1:-help}" in
   prepare)
@@ -22,12 +40,46 @@ case "${1:-help}" in
     "${conda_cmd[@]}" python -m e3workflow.full_release prepare \
       --source "$source_config" --output "$new_config" --run-name "$run_name" \
       --catalogue "$workflow/data/e3_domain_catalogue.tsv" \
-      --expression-manifest "$atlas" --with-human-review
+      --expression-manifest "$atlas" --with-human-review \
+      --expression-threads "$expression_threads" --expression-memory-mb "$expression_memory" \
+      --expression-runtime-minutes "$expression_runtime"
+    ;;
+  unlock)
+    cd -- "$workflow"
+    run_dir="$("${conda_cmd[@]}" e3-workflow run-root --config "$new_config")"
+    control="$run_dir/workflow_control"
+    [[ -n "$run_dir" && -d "$control" ]] || { printf 'No existing run at %s\n' "$run_dir" >&2; exit 1; }
+    exec 8>>"$control/controller_submission.lock" 9>>"$control/controller.lock"
+    if ! flock --nonblock 8 || ! flock --nonblock 9; then
+      printf 'A controller is active or being submitted for %s\n' "$run_dir" >&2
+      exit 1
+    fi
+    queue="$(squeue --noheader --user "$(id -un)" --states=PD,R,CG,CF,S,ST --format='%i|%Z')"
+    while IFS='|' read -r job workdir; do
+      if [[ -n "$workdir" && "$workdir" -ef "$PWD" ]]; then
+        printf 'Slurm job %s still uses %s. Check it before unlocking.\n' "$job" "$PWD" >&2
+        exit 1
+      fi
+    done <<< "$queue"
+    # Snakemake unlocks the working directory shared by the controllers.
+    for lock in .snakemake/locks/*.output.lock; do
+      [[ -f "$lock" ]] || continue
+      while IFS= read -r output || [[ -n "$output" ]]; do
+        if [[ -n "$output" && "$output" != "$run_dir/"* ]]; then
+          printf 'Another run has a lock in %s for %s\n' "$PWD" "$output" >&2
+          exit 1
+        fi
+      done < "$lock"
+    done
+    "${conda_cmd[@]}" snakemake --snakefile "$workflow/workflow/Snakefile" \
+      --configfile "$new_config" --cores 1 --unlock
     ;;
   plan)
+    cd -- "$workflow"
+    # Snakemake dry runs default to one local core. Render each remote worker at its own size.
     "${conda_cmd[@]}" bash "$workflow/run_e3_end_to_end.sh" --config "$new_config" \
       --profile slurm --dry-run --account "$account" --partition "$partition" \
-      --max-jobs "${E3_MAX_JOBS:-50}" -- --slurm-status-command sacct
+      --max-jobs "$max_jobs" -- --cores 2147483647 "${scheduler_args[@]}"
     ;;
   submit|resume)
     bash "$repo/run_e3_pipeline.sh" --config "$new_config" --mode slurm \
@@ -35,7 +87,7 @@ case "${1:-help}" in
       --controller-qos "${E3_CONTROLLER_QOS:-4week}" \
       --controller-runtime "${E3_CONTROLLER_RUNTIME:-28-00:00:00}" \
       --conda-environment "$environment" --account "$account" --partition "$partition" \
-      --max-jobs "${E3_MAX_JOBS:-50}" --resume -- --slurm-status-command sacct
+      --max-jobs "$max_jobs" --resume -- "${scheduler_args[@]}"
     ;;
   status)
     bash "$repo/run_e3_pipeline.sh" --config "$new_config" --mode slurm --status
@@ -64,7 +116,8 @@ case "${1:-help}" in
       "$new_dir/qc/full_release_rank_changes.tsv"
     ;;
   help|-h|--help)
-    printf 'Usage: bash %s {prepare|plan|submit|resume|status|verify}\n' "$0"
+    printf 'Usage: bash %s {prepare|unlock|plan|submit|resume|status|verify}\n' "$0"
+    printf 'Dundee defaults: 150 jobs, with 8 threads, 256000 MB and 1440 minutes for Stage 07.\n'
     ;;
   *)
     printf 'Unknown action: %s\n' "$1" >&2

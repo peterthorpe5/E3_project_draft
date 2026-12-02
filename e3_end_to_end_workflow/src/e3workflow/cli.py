@@ -81,6 +81,9 @@ def build_parser() -> argparse.ArgumentParser:
     stage.add_argument("--config", type=Path, required=True)
     stage.add_argument("--stage", choices=STAGE_NAMES, required=True)
     stage.add_argument("--verbose", action="store_true")
+    stage.add_argument("--allocated-threads", type=int)
+    stage.add_argument("--allocated-memory-mb", type=int)
+    stage.add_argument("--allocated-runtime-minutes", type=int)
     ligandability_shard = subparsers.add_parser("run-ligandability-shard")
     ligandability_shard.add_argument("--config", type=Path, required=True)
     ligandability_shard.add_argument("--task-index", type=int, required=True)
@@ -351,7 +354,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "validate-range":
             payload = validate_stage_range(args.start_at, args.stop_after)
         elif args.command == "run-stage":
-            manifest = execute_stage(load_config(args.config), args.stage, args.verbose)
+            manifest = execute_stage(
+                config=load_config(args.config),
+                stage_name=args.stage,
+                verbose=args.verbose,
+                allocated_threads=args.allocated_threads,
+                allocated_memory_mb=args.allocated_memory_mb,
+                allocated_runtime_minutes=args.allocated_runtime_minutes,
+            )
             payload = {"stage_manifest": str(manifest)}
         elif args.command == "run-ligandability-shard":
             payload = run_ligandability_shard(

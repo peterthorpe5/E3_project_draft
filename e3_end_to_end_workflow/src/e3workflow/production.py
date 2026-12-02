@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import gzip
 import json
 import logging
@@ -102,6 +103,12 @@ DOMAIN_SUMMARY_FIELDS = (
     "e3_domain_accessions",
     "domain_support_status",
     "interpro_version",
+)
+
+EXPRESSION_ALIAS_FIELDS = (
+    "cluster_id", "primary_group_type", "primary_group_id", "member_accession",
+    "member_identifier", "species_column", "identifier_type", "identifier_value",
+    "mapping_tier", "source_table",
 )
 
 EXPRESSION_MAPPING_FIELDS = (
@@ -1017,33 +1024,46 @@ def build_group_member_aliases(
 
 
 def _create_alias_table(
-    *, connection: duckdb.DuckDBPyConnection, aliases: Sequence[Mapping[str, str]]
+    *, connection: duckdb.DuckDBPyConnection, tables: Path, aliases: Iterable[Mapping[str, str]]
 ) -> None:
-    """Create and populate the small in-memory candidate alias table."""
-    connection.execute(
-        "CREATE TABLE candidate_aliases (cluster_id VARCHAR, primary_group_type VARCHAR, "
-        "primary_group_id VARCHAR, member_accession VARCHAR, member_identifier VARCHAR, "
-        "species_column VARCHAR, "
-        "identifier_type VARCHAR, identifier_value VARCHAR, mapping_tier INTEGER, "
-        "source_table VARCHAR)"
+    """Stream the identifiers into the staged TSV and query its typed Parquet copy.
+
+    Args:
+        connection: Stage 07 DuckDB connection with its allocation and spill settings.
+        tables: Table directory inside the unpublished stage.
+        aliases: Group-member identifier records in export order, consumed once.
+
+    Raises:
+        StageError: If DuckDB cannot publish the typed identifiers.
+        OSError: If the staged table cannot be written.
+    """
+    tables.mkdir(parents=True, exist_ok=True)
+    tsv = tables / "candidate_identifier_aliases.tsv"
+    parquet = tsv.with_suffix(".parquet")
+    with tsv.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=EXPRESSION_ALIAS_FIELDS, delimiter="\t", lineterminator="\n",
+        )
+        writer.writeheader()
+        writer.writerows(aliases)
+    schema = ", ".join(
+        f"'{field}': 'BIGINT'" if field == "mapping_tier" else f"'{field}': 'VARCHAR'"
+        for field in EXPRESSION_ALIAS_FIELDS
     )
-    connection.executemany(
-        "INSERT INTO candidate_aliases VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [
-            (
-                row["cluster_id"],
-                row["primary_group_type"],
-                row["primary_group_id"],
-                row["member_accession"],
-                row["member_identifier"],
-                row["species_column"],
-                row["identifier_type"],
-                row["identifier_value"],
-                int(row["mapping_tier"]),
-                row["source_table"],
-            )
-            for row in aliases
-        ],
+    copy_query_to_parquet(
+        connection=connection,
+        query=f"SELECT * FROM read_csv({quote_literal(tsv)}, delim='\\t', header=true, "
+              f"auto_detect=false, columns={{{schema}}})",
+        path=parquet,
+    )
+    # The public table uses NULL for missing identifiers. Historical matching keys use ''.
+    projection = ", ".join(
+        field if field == "mapping_tier" else f"COALESCE({field}, '') AS {field}"
+        for field in EXPRESSION_ALIAS_FIELDS
+    )
+    connection.execute(
+        f"CREATE TEMP VIEW candidate_aliases AS SELECT {projection} "
+        f"FROM read_parquet({quote_literal(parquet)})"
     )
 
 
@@ -1104,10 +1124,10 @@ def _configure_expression_duckdb(
         stage_root: Atomic Stage 07 working directory.
 
     Returns:
-        Configured memory limit in MiB and the spill-directory path.
+        Configured DuckDB memory limit in MB and the spill-directory path.
     """
     stage = config.stage("07_expression")
-    memory_limit_mb = max(256, stage.memory_mb * 3 // 4)
+    memory_limit_mb = max(1, stage.memory_mb * 3 // 4)
     spill_directory = (Path(stage_root) / "duckdb_spill").resolve()
     spill_directory.mkdir(parents=True, exist_ok=True)
     connection.execute(f"SET threads = {stage.threads}")
@@ -1216,6 +1236,13 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
     aliases = build_group_member_aliases(
         members=members, sqlite_aliases=sqlite_aliases
     )
+    member_counts = {
+        "selected_group_count": len({row["cluster_id"] for row in members}),
+        "target_group_member_count": len(members),
+        "member_accession_count": len(accessions),
+        "sqlite_alias_candidate_count": len({row["candidate_accession"] for row in sqlite_aliases}),
+    }
+    del members, accessions, sqlite_aliases
     if not aliases:
         raise StageError(
             "No selected group-member identifiers were available for expression mapping"
@@ -1226,23 +1253,6 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
         len(expression_paths),
         len(all_expression_paths),
         len(selected_species),
-    )
-    write_records(
-        tsv_path=tables / "candidate_identifier_aliases.tsv",
-        parquet_path=tables / "candidate_identifier_aliases.parquet",
-        fieldnames=(
-            "cluster_id",
-            "primary_group_type",
-            "primary_group_id",
-            "member_accession",
-            "member_identifier",
-            "species_column",
-            "identifier_type",
-            "identifier_value",
-            "mapping_tier",
-            "source_table",
-        ),
-        records=aliases,
     )
     connection = duckdb.connect(":memory:")
     memory_limit_mb = 0
@@ -1260,7 +1270,10 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
             memory_limit_mb,
             spill_directory,
         )
-        _create_alias_table(connection=connection, aliases=aliases)
+        LOGGER.info("Writing %d group-member aliases to the staged expression tables", len(aliases))
+        _create_alias_table(connection=connection, tables=tables, aliases=aliases)
+        del aliases
+        LOGGER.info("Checking Atlas schemas and selecting expression units")
         schema_sql = (
             "SELECT * FROM read_parquet("
             + _parquet_list_literal(all_expression_paths)
@@ -1426,6 +1439,7 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
             "WHERE upper(CAST(e.expression_unit AS VARCHAR)) = "
             "s.selected_expression_unit"
         )
+        LOGGER.info("Validating preferred Atlas summary statistics and gene-context uniqueness")
         invalid_summary_count = int(
             connection.execute(
                 "SELECT COUNT(*) FROM atlas_expression_preferred WHERE "
@@ -1461,6 +1475,7 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
                 "Preferred expression input contains duplicate gene contexts: "
                 f"{duplicate_context_count} duplicated keys"
             )
+        LOGGER.info("Mapping group-member identifiers to the validated Atlas genes")
         connection.execute(
             "CREATE TEMP TABLE candidate_identifier_keys AS "
             "SELECT DISTINCT upper(species_column) AS species_key, "
@@ -1597,6 +1612,7 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
         connection.execute(
             f"CREATE TEMP TABLE candidate_expression_summary AS {summary_query}"
         )
+        LOGGER.info("Building the per-member tissue measurements for mapped genes")
         context_query = (
             "WITH unique_mapping AS (SELECT cluster_id, primary_group_type, "
             "primary_group_id, member_accession, member_identifier, species_column, "
@@ -1727,12 +1743,7 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
         stage_root / "qc" / "expression_validation.tsv",
         [
             {
-                "selected_group_count": len({row["cluster_id"] for row in members}),
-                "target_group_member_count": len(members),
-                "member_accession_count": len(accessions),
-                "sqlite_alias_candidate_count": len(
-                    {row["candidate_accession"] for row in sqlite_aliases}
-                ),
+                **member_counts,
                 "unique_expression_mapping_count": sum(
                     row[mapping_columns.index("mapping_status")] == "MAPPED_UNIQUE"
                     for row in mapping_rows

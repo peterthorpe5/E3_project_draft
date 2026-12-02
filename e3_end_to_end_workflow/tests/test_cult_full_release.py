@@ -136,6 +136,9 @@ def test_prepare_uses_fresh_stages_and_preserves_weights(release_inputs):
     assert old.analysis.prioritisation == new.analysis.prioritisation
     assert new.stage("06_domains").evidence_mode == "download"
     assert new.stage("07_expression").evidence_mode == "derive"
+    expression = new.stage("07_expression")
+    budget = (expression.threads, expression.memory_mb, expression.runtime_minutes)
+    assert budget == (8, 256000, 1440)
     assert AUDIT in new.stage("10_integrated_resource").expected_outputs
     extension = yaml.safe_load(output.read_text())["human_plant_extension"]
     assert extension["parent_workflow_config"] == str(output) and extension["enabled"]
@@ -147,6 +150,8 @@ def test_prepare_uses_fresh_stages_and_preserves_weights(release_inputs):
         prepare_full_release(**{**args, "run_name": old.run_name})
     with pytest.raises(ValueError, match="beside"):
         prepare_full_release(**{**args, "output": source})
+    with pytest.raises(ValueError, match="positive integer"):
+        prepare_full_release(**args, expression_memory_mb=0)
     assert (
         main(
             argv=[
@@ -157,6 +162,8 @@ def test_prepare_uses_fresh_stages_and_preserves_weights(release_inputs):
                 str(output.with_suffix(".yml")),
                 "--run-name",
                 "second",
+                "--expression-memory-mb",
+                "128000",
                 "--catalogue",
                 str(CATALOGUE),
                 "--expression-manifest",
@@ -165,6 +172,8 @@ def test_prepare_uses_fresh_stages_and_preserves_weights(release_inputs):
         )
         == 0
     )
+    custom = load_config(path=output.with_suffix(".yml"))
+    assert custom.stage("07_expression").memory_mb == 128000
     manifest.write_text(manifest.read_text().replace("atlas_sample_metadata_wide", "excluded"))
     assert (
         main(
@@ -292,7 +301,7 @@ def test_dundee_wrapper_keeps_sources_separate_and_requests_both_reviews(tmp_pat
     directory = tmp_path / "path with spaces"
     directory.mkdir()
     repo = tmp_path / "repo"
-    repo.mkdir()
+    (repo / "e3_end_to_end_workflow").mkdir(parents=True)
     log = tmp_path / "argv.log"
     current = tmp_path / "current"
     baseline = tmp_path / "baseline.duckdb"
@@ -315,9 +324,32 @@ def test_dundee_wrapper_keeps_sources_separate_and_requests_both_reviews(tmp_pat
         "PATH": str(directory) + ":" + os.environ["PATH"],
     }
     command = ["bash", str(ROOT / "scripts/rebuild_full_release_dundee.sh")]
+    for setting in ("E3_MAX_JOBS", "E3_EXPRESSION_THREADS", "E3_EXPRESSION_MEMORY_MB",
+                    "E3_EXPRESSION_RUNTIME_MINUTES"):
+        env.pop(setting, None)
     for action in ("prepare", "plan", "submit", "resume", "status", "help"):
         subprocess.run([*command, action], env=env, check=True, capture_output=True)
     arguments = log.read_text().splitlines()
+    assert arguments.count("150") == 3
+    assert arguments.count("run_expression=8") == 3
+    assert arguments.count("run_expression:mem_mb=256000") == 3
+    assert arguments.count("run_expression:runtime=1440") == 3
+    log.write_text("")
+    overrides = dict(
+        env, E3_MAX_JOBS="200", E3_EXPRESSION_MEMORY_MB="128000",
+        E3_EXPRESSION_THREADS="6", E3_EXPRESSION_RUNTIME_MINUTES="720",
+    )
+    for action in ("plan", "resume"):
+        subprocess.run([*command, action], env=overrides, check=True, capture_output=True)
+    forwarded = log.read_text().splitlines()
+    assert forwarded.count("--cores") == 1
+    for option in ("200", "run_expression:mem_mb=128000", "run_expression=6",
+                   "run_expression:runtime=720"):
+        assert forwarded.count(option) == 2
+    refused = subprocess.run(
+        [*command, "resume"], env={**env, "E3_MAX_JOBS": "0"}, capture_output=True,
+    )
+    assert refused.returncode == 2 and log.read_text().splitlines() == forwarded
     for option in ("--with-human-review", "--dry-run", "--resume", "--status", "sacct"):
         assert option in arguments
     assert (

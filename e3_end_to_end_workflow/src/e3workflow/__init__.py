@@ -1,3 +1,3 @@
 """Production orchestration for the ARIA plant E3 resource."""
 
-__version__ = "0.17.1"
+__version__ = "0.17.2"

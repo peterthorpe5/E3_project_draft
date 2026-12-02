@@ -8,6 +8,8 @@ from pathlib import Path
 
 import yaml
 
+from e3workflow import __version__
+
 
 def test_environment_pins_workflow_and_orthology_engines(package_root: Path) -> None:
     """The package environment must provide reproducible workflow engines."""
@@ -129,7 +131,7 @@ exit 99
     )
 
     assert result.returncode == 2
-    assert "source package is 0.17.1" in result.stderr
+    assert f"source package is {__version__}" in result.stderr
     assert "PATH resolves e3-workflow 0.7.6" in result.stderr
     assert str(fake_workflow) in result.stderr
 
@@ -191,7 +193,7 @@ def test_slurm_controller_submission_and_duplicate_guard(
 set -Eeuo pipefail
 case "$1" in
     --version)
-        printf 'e3-workflow 0.17.1\\n'
+        printf 'e3-workflow %s\\n' "$FAKE_E3_VERSION"
         ;;
     diagnose-install|diagnose-slurm-executor|validate)
         exit 0
@@ -337,6 +339,7 @@ esac
 
     environment = os.environ.copy()
     environment["PATH"] = f"{binary_directory}:{environment['PATH']}"
+    environment["FAKE_E3_VERSION"] = __version__
     environment["FAKE_RUN_ROOT"] = str(run_root)
     environment["FAKE_SBATCH_ARGUMENT_RECORD"] = str(argument_record)
     environment["FAKE_SACCT_INVOCATION_RECORD"] = str(accounting_record)
@@ -662,7 +665,7 @@ def test_slurm_spool_copy_uses_explicit_source_root(
 set -Eeuo pipefail
 case "$1" in
     --version)
-        printf 'e3-workflow 0.17.1\\n'
+        printf 'e3-workflow %s\\n' "$FAKE_E3_VERSION"
         ;;
     diagnose-install|validate)
         exit 0
@@ -724,6 +727,7 @@ printf '%s\\0' "$@" >"${FAKE_RUNNER_ARGUMENT_RECORD}"
 
     environment = os.environ.copy()
     environment["PATH"] = f"{binary_directory}:{environment['PATH']}"
+    environment["FAKE_E3_VERSION"] = __version__
     environment["FAKE_RUN_ROOT"] = str(run_root)
     environment["FAKE_RUNNER_ARGUMENT_RECORD"] = str(runner_argument_record)
     environment["SLURM_JOB_ID"] = "62079"
@@ -783,7 +787,7 @@ command_name="$1"
 shift
 case "${command_name}" in
     --version)
-        printf 'e3-workflow 0.17.1\\n'
+        printf 'e3-workflow %s\\n' "$FAKE_E3_VERSION"
         ;;
     diagnose-install|validate|control|record-invocation)
         exit 0
@@ -824,6 +828,7 @@ printf '%s\\0' "$@" >"${FAKE_SNAKEMAKE_ARGUMENT_RECORD}"
 
     environment = os.environ.copy()
     environment["PATH"] = f"{binary_directory}:{environment['PATH']}"
+    environment["FAKE_E3_VERSION"] = __version__
     environment["FAKE_RUN_ROOT"] = str(run_root)
     environment["FAKE_SNAKEMAKE_ARGUMENT_RECORD"] = str(argument_record)
     environment.pop("SLURM_JOB_ID", None)

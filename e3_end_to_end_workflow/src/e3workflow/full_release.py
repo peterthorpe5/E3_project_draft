@@ -21,6 +21,9 @@ from e3workflow.production import load_domain_catalogue
 from e3workflow.tabular import quote_identifier
 
 LOGGER = logging.getLogger(__name__)
+DUNDEE_EXPRESSION_THREADS = 8
+DUNDEE_EXPRESSION_MEMORY_MB = 256000
+DUNDEE_EXPRESSION_RUNTIME_MINUTES = 1440
 AUDIT = "qc/full_release_relations.tsv"
 CONTEXT = "candidate_expression_context_summary"
 EXPECTED = (
@@ -56,6 +59,9 @@ def prepare_full_release(
     catalogue: Path,
     expression_manifest: Path | None = None,
     with_human_review: bool = False,
+    expression_threads: int = DUNDEE_EXPRESSION_THREADS,
+    expression_memory_mb: int = DUNDEE_EXPRESSION_MEMORY_MB,
+    expression_runtime_minutes: int = DUNDEE_EXPRESSION_RUNTIME_MINUTES,
 ) -> Path:
     """Prepare a fresh sibling run with re-derived domains, RNA-seq and ranks.
 
@@ -66,6 +72,9 @@ def prepare_full_release(
         catalogue: Updated E3 domain catalogue including the CULT entry.
         expression_manifest: Optional Atlas manifest with expression and tissue metadata.
         with_human_review: Build both review bundles with this run as their parent.
+        expression_threads: Worker CPU threads for deriving the complete Atlas evidence.
+        expression_memory_mb: Worker memory request for Stage 07 in MB.
+        expression_runtime_minutes: Stage 07 wall-time limit in minutes.
 
     Returns:
         Validated new immutable YAML path.
@@ -96,6 +105,14 @@ def prepare_full_release(
     if not {"atlas_expression_long", "atlas_sample_metadata_wide"}.issubset(types):
         raise ValueError("The Atlas manifest needs expression matrices and wide sample metadata.")
     data = yaml.safe_load(source.read_text(encoding="utf-8"))
+    budget = {
+        "threads": expression_threads, "memory_mb": expression_memory_mb,
+        "runtime_minutes": expression_runtime_minutes,
+    }
+    for key, value in budget.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"Expression {key} must be a positive integer.")
+    data["stages"]["07_expression"].update(budget)
     data["run"]["name"] = run_name
     data["inputs"].update(
         e3_domain_catalogue=str(catalogue.resolve(strict=True)),
@@ -427,6 +444,11 @@ def main(*, argv: Sequence[str] | None = None) -> int:
     prepare.add_argument("--run-name", required=True)
     prepare.add_argument("--expression-manifest", type=Path)
     prepare.add_argument("--with-human-review", action="store_true")
+    prepare.add_argument("--expression-threads", type=int, default=DUNDEE_EXPRESSION_THREADS)
+    prepare.add_argument("--expression-memory-mb", type=int, default=DUNDEE_EXPRESSION_MEMORY_MB)
+    prepare.add_argument(
+        "--expression-runtime-minutes", type=int, default=DUNDEE_EXPRESSION_RUNTIME_MINUTES,
+    )
     audit = actions.add_parser("audit")
     audit.add_argument("--database", required=True, type=Path)
     audit.add_argument("--baseline-database", type=Path)
@@ -443,6 +465,9 @@ def main(*, argv: Sequence[str] | None = None) -> int:
                 catalogue=args.catalogue,
                 expression_manifest=args.expression_manifest,
                 with_human_review=args.with_human_review,
+                expression_threads=args.expression_threads,
+                expression_memory_mb=args.expression_memory_mb,
+                expression_runtime_minutes=args.expression_runtime_minutes,
             )
         else:
             data_paths = {

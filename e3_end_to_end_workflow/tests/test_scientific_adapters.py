@@ -36,6 +36,7 @@ from e3workflow.production import (
     run_reused_orthofinder_stage,
 )
 from e3workflow.resources import build_expression_manifest
+from e3workflow.runner import _with_stage_allocation
 
 MEMBERSHIP_SCHEMA = (
     "record_type VARCHAR, group_id VARCHAR, orthogroup_id VARCHAR, "
@@ -88,11 +89,15 @@ def membership_row(
     )
 
 
+@pytest.mark.parametrize("worker_memory_mb", [None, 256000])
 def test_expression_maps_full_selected_group_members(
-    synthetic_config: Path, tmp_path: Path
+    synthetic_config: Path, tmp_path: Path, worker_memory_mb: int | None,
 ) -> None:
     """Expression is assessed across selected group members, not only original seed accessions."""
-    config = load_config(synthetic_config)
+    config = _with_stage_allocation(
+        config=load_config(path=synthetic_config), stage_name="07_expression",
+        threads=2 if worker_memory_mb else None, memory_mb=worker_memory_mb, runtime_minutes=None,
+    )
     orthology = config.run_root / "05_orthology" / "orthology" / "tables"
     write_parquet(
         orthology / "candidate_membership_mapping.parquet",
@@ -381,7 +386,7 @@ def test_expression_maps_full_selected_group_members(
     assert validation["expression_scanned_file_count"] == "3"
     assert validation["expression_skipped_file_count"] == "1"
     assert validation["expression_scanned_species_count"] == "2"
-    assert validation["duckdb_memory_limit_mb"] == "6000"
+    assert int(validation["duckdb_memory_limit_mb"]) == (worker_memory_mb or 8000) * 3 // 4
     assert validation["selected_experiment_count"] == "2"
     assert validation["fpkm_fallback_experiment_count"] == "0"
     assert validation["sample_metadata_scanned_file_count"] == "2"
