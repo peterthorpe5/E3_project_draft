@@ -4,6 +4,12 @@ This changelog consolidates the package's historical release notes. Entries are 
 
 <!-- generated-by: consolidate_release_notes.py -->
 
+## v0.23.21
+
+- Resolve a searched protein to its recorded HOG, with group and member evidence for the original ranking.
+- Inspect RNA-seq by protein, group or Atlas gene with species coverage, within-study tissue profiles and exports.
+- Retrieve, download, display, colour and visually trim full coordinate models from structure and alignment views.
+
 ## v0.23.20
 
 - Define WhatRes surprise, outliers and every residue and pocket table column in

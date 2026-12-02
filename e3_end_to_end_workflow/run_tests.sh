@@ -42,6 +42,7 @@ bash -n \
     run_e3_end_to_end.sh \
     submit_e3_end_to_end.sh \
     submit_e3_controller_slurm.sh \
+    scripts/rebuild_full_release_dundee.sh \
     scripts/slurm_e3_controller_job.sh \
     run_tests.sh
 if command -v snakemake >/dev/null 2>&1; then

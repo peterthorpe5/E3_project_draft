@@ -2136,7 +2136,10 @@ def render_models(
     model_bytes = model.read_bytes()
     st.download_button("Download predicted PDB", data=model_bytes, file_name=model.name)
     assessed = render_whatres(
-        models=(WhatResTarget(label=str(identifier), content=model_bytes, filename="esmfold.pdb"),),
+        models=(WhatResTarget(
+            label=str(identifier), content=model_bytes, filename="esmfold.pdb",
+            predicted_confidence=True,
+        ),),
         key="predicted_model", defer_residue_view=True,
     )
     residues = read_table(

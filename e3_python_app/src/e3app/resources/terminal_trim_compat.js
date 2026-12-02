@@ -432,7 +432,8 @@ they do not recalculate the saved HOG or within-HOG rankings.</p>`;
         } else {
             suggestionSummary.classList.add("e3-unavailable");
             suggestionSummary.textContent = "No residue-level pLDDT is loaded for this structure. "
-                + "Use manual fine-tuning or load AlphaFold confidence above the viewer.";
+                + "Open Model geometry (WhatRes) above the viewer to retrieve or supply the full model. "
+                + "Manual fine-tuning is also available.";
         }
         document.getElementById("e3ApplySuggested").disabled = !suggestion.available;
         document.getElementById("e3ApplyBothSuggested").disabled = !pairMode

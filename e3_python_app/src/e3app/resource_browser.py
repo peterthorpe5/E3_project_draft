@@ -23,6 +23,7 @@ from e3app.enriched_hogs import (
     enriched_hog_columns,
 )
 from e3app.errors import AppError
+from e3app.evidence_inspector_ui import show_rank_explanation
 from e3app.species_composition import render_species_counts
 from e3app.group_lookup import (
     exact_group_terms,
@@ -369,6 +370,7 @@ def _render_group_dossier(
     connection: duckdb.DuckDBPyConnection,
     config: AppConfig,
     group_id: str,
+    protein: str = "",
     cache: dict[str, object] | None = None,
     schema: Mapping[str, Sequence[str]] | None = None,
 ) -> None:
@@ -378,6 +380,7 @@ def _render_group_dossier(
         connection: Open resource connection.
         config: Current source and preview configuration.
         group_id: Exact recorded group selected by the user.
+        protein: Submitted identifier for the optional member-level rank breakdown.
         cache: Per-search cache of profiles, dossiers and bounded source previews.
         schema: Source catalogue already read for this submitted search.
     """
@@ -413,6 +416,8 @@ def _render_group_dossier(
     )
     if not ranks.empty:
         _show_table(frame=ranks.drop(columns="numeric_rank"), height=150)
+    show_rank_explanation(connection=connection, schema=schema or resource_schema(
+        connection=connection), group_id=group_id, cache=group_cache, protein=protein)
     if members is not None:
         render_species_counts(
             counts=profile["species_composition"], key=f"search_{group_id}",
@@ -652,6 +657,7 @@ def render_resource_search(
         state = None
     if submitted:
         st.session_state.pop(state_key, None)
+        st.session_state.pop("search_dossier_group", None)
         try:
             terms = parse_search_terms(value=text)
             if not terms:
@@ -750,6 +756,8 @@ def render_resource_search(
                 connection=connection,
                 config=config,
                 group_id=group_id,
+                protein=state["terms"][0] if not state["group_only"] and
+                len(state["terms"]) == 1 else "",
                 cache=state["group_cache"],
                 schema=state["schema"],
             )

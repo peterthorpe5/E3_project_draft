@@ -29,6 +29,7 @@ class AlphaFoldConfidence:
     accession: str
     model_url: str
     quality_by_residue: tuple[tuple[str, float], ...]
+    coordinate_bytes: bytes = b""
 
 
 HttpReader = Callable[[str, int], bytes]
@@ -159,4 +160,5 @@ def retrieve_alphafold_confidence(
         accession=canonical,
         model_url=model_url,
         quality_by_residue=quality,
+        coordinate_bytes=model,
     )

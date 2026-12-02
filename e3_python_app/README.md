@@ -444,6 +444,16 @@ The structure control is labelled **Fit and centre**. It restores the default
 orientation and auto-fit zoom and displays a confirmation, including for older
 portable pages upgraded in memory by this app.
 
+### Investigate a protein or HOG
+
+Under **Search & results → Protein & HOG search**, submit an accession and open **Why did this HOG receive this rank?** The breakdown shows recorded components, gate decisions, contributing discovery clusters and evidence for the selected member. A direct HOG membership takes precedence over incidental references to another HOG.
+
+Under **Candidate discovery → Expression**, use **Look up by** to select a protein, HOG/OG or Atlas gene. The species distribution gives recorded, mapped, measured and broadly supported proteins. Choose a species, experiment, unit and statistic to inspect its tissues. Missing mappings, absent tissue rows and measured zero expression have separate meanings. Use the complete export for all selected observations. A configured raw Atlas DuckDB also permits species- and gene-specific measurement lookup.
+
+In a structure or pair review, open **Model geometry (WhatRes)**, choose a member and retrieve the AlphaFold Database model or supply a coordinate file. **Full-atom 3D model, quality and trimming** shows the atomic model, original file download, per-chain display controls and local pLDDT where available. The same viewer opens for prepared HOG members, linked features and ESMFold models. The archived pair keeps its alignment when confidence can be transferred from matching coordinates. The native viewer is available independently of the optional WhatRes installation.
+
+The Q5E916 example documents the domain correction, original ranking and both pocket choices. [Worked HOG example](docs/Q5E916.md) · [Dundee rebuild](../e3_end_to_end_workflow/docs/FULL_RELEASE_DUNDEE.md)
+
 ## WhatRes model geometry
 
 **Model geometry (WhatRes)** shows whether WhatRes is ready on the machine

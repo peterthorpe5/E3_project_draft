@@ -68,6 +68,8 @@ tab-separated sensitivity summaries. The repository-root `run_e3_pipeline_fresh.
 previous-analysis authorities and submits the complete generation DAG through a Slurm-owned
 controller.
 
+Workflow v0.17.1 credits the cereblon CULT domain as substrate-receptor evidence. A separate full-release build regenerates the group ranks and tissue-level RNA-seq evidence and compares the release with its predecessor. [Dundee instructions](docs/FULL_RELEASE_DUNDEE.md)
+
 ## How to start
 
 For a future complete run, add an enabled `human_plant_extension` section to

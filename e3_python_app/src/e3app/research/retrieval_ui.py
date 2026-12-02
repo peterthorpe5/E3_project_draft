@@ -145,4 +145,8 @@ def render_alphafold_retrieval(
             file_name=f"{accession}_alphafold_source.tsv", mime="text/tab-separated-values",
             key=f"{key}_model_source", on_click="ignore",
         )
+    if not single:
+        from e3app.full_models import show_full_model
+
+        show_full_model(content=model, filename=f"{accession}.cif", predicted=True, key=key)
     return (model, record.model_url) if single else None

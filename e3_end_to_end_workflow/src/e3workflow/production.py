@@ -485,7 +485,7 @@ def iter_fasta(path: Path) -> Iterator[tuple[str, str]]:
 
 
 def load_domain_catalogue(path: Path) -> dict[str, dict[str, str]]:
-    """Load the curated E3-domain catalogue by versionless Pfam accession."""
+    """Load curated Pfam and InterPro accessions, including legacy Pfam-only tables."""
     fields, rows = read_tsv(path)
     required = {
         "pfam_accession",
@@ -500,9 +500,12 @@ def load_domain_catalogue(path: Path) -> dict[str, dict[str, str]]:
         raise StageError("E3 domain catalogue is missing columns: " + ", ".join(missing))
     catalogue: dict[str, dict[str, str]] = {}
     for row in rows:
-        accession = row["pfam_accession"].split(".", maxsplit=1)[0]
-        if not accession or accession in catalogue:
-            raise StageError(f"Empty or duplicate Pfam accession in domain catalogue: {accession}")
+        identifiers = [value.strip().upper().split(".", maxsplit=1)[0]
+                       for value in (row["pfam_accession"], row.get("interpro_accession", ""))
+                       if value.strip()]
+        if len(identifiers) != 1 or identifiers[0] in catalogue:
+            raise StageError(f"Empty or duplicate domain accession in catalogue: {identifiers}")
+        accession = identifiers[0]
         catalogue[accession] = row
     if not catalogue:
         raise StageError("E3 domain catalogue contains no records")

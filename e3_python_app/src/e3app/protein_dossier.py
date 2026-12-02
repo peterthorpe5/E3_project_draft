@@ -292,38 +292,64 @@ def resolve_search_groups(
         All discovered group IDs, without a display-derived row limit.
         Matching proteins can belong to more than one recorded group.
     """
-    direct: LinkKeys = {"group": set(), "cluster": set(), "protein": set()}
     catalogue = resource_schema(connection=connection) if schema is None else schema
-    for query in queries:
-        found = _query_link_keys(
-            connection=connection, query=query, columns=catalogue.get(query.name)
-        )
-        for kind in direct:
-            direct[kind].update(found[kind])
-    groups = set(direct["group"])
-    # One explicit bridge from the original hits resolves accession-only and
-    # cluster-only evidence. Do not recursively walk shared members into unrelated HOGs.
-    for relation, columns in catalogue.items():
-        fields = link_columns(columns=columns)
-        if not fields["group"]:
-            continue
-        query = linked_relation_query(
-            connection=connection,
-            relation=relation,
-            keys=direct,
-            schema=catalogue,
-        )
-        if query is not None:
-            groups.update(
-                _query_link_keys(connection=connection, query=query, columns=columns)["group"]
-            )
-    # Prefer the actual group field rather than displaying a typed-key duplicate.
-    typed_duplicates = {
-        value
-        for value in groups
-        if (identifier_tokens(value=value, kind="group") - {value}).intersection(groups)
+    hits: dict[int, dict[str, set[str]]] = {}
+    member_fields = {
+        "parsed_accession", "member_accession", "raw_identifier", "parsed_entry",
+        "internal_id", "member_identifier", "group_id", "primary_group_id",
     }
-    result = tuple(sorted(groups - typed_duplicates))
+    membership = {"hierarchical_membership", "orthogroup_membership",
+                  "candidate_group_member_sequences"}
+    for query in queries:
+        fields = link_columns(columns=catalogue.get(query.name, ()))
+        columns = list(fields["group"])
+        # Ungrouped alias or cluster records can bridge to an owning row.
+        # Partner proteins and lists of other seeds are never bridge identifiers.
+        owners = [field for field in (*fields["cluster"], *fields["protein"])
+                  if field in {"cluster_id", "representative_id", "member_accession",
+                               "parsed_accession", "protein_accession", "accession",
+                               "candidate_accession", "identifier_value", "gene_id"}]
+        if not columns:
+            columns.extend(owners)
+        if not columns:
+            continue
+        projection = ", ".join(quote_identifier(field) for field in columns)
+        narrow = ResourceQuery(
+            name=query.name, parameters=query.parameters,
+            sql=f"SELECT DISTINCT _search_order, _matched_columns, {projection} "
+                f"FROM ({query.sql}) AS hits",
+        )
+        for batch in iter_query_batches(connection=connection, query=narrow):
+            for order, matched, *values in batch:
+                bucket = hits.setdefault(order, {k: set() for k in
+                                                 ("member", "group", "cluster", "protein")})
+                matches_member = bool(set(str(matched).split(";")) & member_fields)
+                for field, value in zip(columns, values, strict=True):
+                    if field in fields["group"]:
+                        kind = "member" if query.name in membership and matches_member else "group"
+                        bucket[kind].update(identifier_tokens(value=value, kind="group"))
+                    elif not fields["group"]:
+                        kind = "cluster" if field in fields["cluster"] else "protein"
+                        bucket[kind].update(identifier_tokens(value=value, kind=kind))
+    resolved = []
+    for order in sorted(hits):
+        bucket = hits[order]
+        groups = bucket["member"] or bucket["group"]
+        if not groups and (bucket["protein"] or bucket["cluster"]):
+            for relation, columns in catalogue.items():
+                if not link_columns(columns=columns)["group"]:
+                    continue
+                query = linked_relation_query(
+                    connection=connection, relation=relation, schema=catalogue,
+                    keys={"protein": bucket["protein"], "cluster": bucket["cluster"]},
+                )
+                if query is not None:
+                    groups.update(_query_link_keys(
+                        connection=connection, query=query, columns=columns,
+                    )["group"])
+        duplicates = {g for g in groups if identifier_tokens(value=g, kind="group") - {g}}
+        resolved.extend(sorted(groups - duplicates, key=lambda g: ("HOG" not in g, g)))
+    result = tuple(dict.fromkeys(resolved))
     LOGGER.info("Resolved complete search to %d recorded groups", len(result))
     return result
 
@@ -377,6 +403,10 @@ def group_ranking_query(
                     stage = "Group rank before structural analysis"
                 elif rank in POSTSTRUCTURE_GROUP_RANKS:
                     stage = "Group rank after structural analysis"
+            record_where, record_values = where, values
+            if stage != "Source-specific rank" and "primary_group_id" in columns:
+                record_where = "upper(trim(primary_group_id)) = upper(?)"
+                record_values = [group_id]
             quoted = quote_identifier(rank)
             field_priority = (
                 (*PRESTRUCTURE_GROUP_RANKS, *POSTSTRUCTURE_GROUP_RANKS).index(rank)
@@ -389,9 +419,9 @@ def group_ranking_query(
                 f"TRY_CAST({quoted} AS DOUBLE) AS numeric_rank, "
                 f"{priority} AS source_priority, {field_priority} AS rank_field_priority "
                 f"FROM {quote_identifier(relation)} "
-                f"WHERE ({where}) AND {quoted} IS NOT NULL"
+                f"WHERE ({record_where}) AND {quoted} IS NOT NULL"
             )
-            parameters.extend((group_id, relation, rank, stage, *values))
+            parameters.extend((group_id, relation, rank, stage, *record_values))
     if not selects:
         return None
     return ResourceQuery(

@@ -468,6 +468,10 @@ def render_hog_alignment_models(
             (protein, species) not in published
             for protein, species in zip(accession, members["member_species"], strict=True)
         ]]
+    if published and st.checkbox("Include members with a published trace", value=missing.empty,
+                                 key=f"{key}_all_model_members",
+                                 help="A portable trace can lack full atoms or confidence."):
+        missing = members
     if not missing.empty:
         render_alphafold_retrieval(members=missing, group_id=group_id, scope=scope, key=key)
 
@@ -1100,14 +1104,15 @@ def render_linked_features(
         )
         if downloaded is None:
             render_whatres(
-                models=(), key="linked_protein",
-                prompt="Retrieve a full AlphaFold Database model above to score its geometry.",
+                models=(WhatResTarget(label=model_label, group_id=group_id, species=species,
+                                      review_accession=accession),), key="linked_protein",
             )
             return
         full_model, model_url = downloaded
         full = render_whatres(
             models=(WhatResTarget(
                 label=model_label, content=full_model, filename="alphafold.cif",
+                from_alphafold_database=True,
             ),),
             key="linked_protein", defer_residue_view=True,
         )
@@ -1140,12 +1145,10 @@ def render_linked_features(
         model_sha256 = str(evidence.get("model_sha256", "")).lower()
         digest = model_sha256 if SHA256_PATTERN.fullmatch(model_sha256) else ""
         public_accession = normalise_uniprot_accession(value=accession) or ""
-        targets = ()
-        if digest or public_accession:
-            targets = (WhatResTarget(
-                label=model_label, model_sha256=digest, alphafold_accession=public_accession,
-                group_id=group_id, species=species,
-            ),)
+        targets = (WhatResTarget(
+            label=model_label, model_sha256=digest, alphafold_accession=public_accession,
+            group_id=group_id, species=species, review_accession=accession,
+        ),)
         full = render_whatres(models=targets, key="linked_protein", recorded=True,
                               defer_residue_view=True)
         if full is not None and full.from_alphafold_database and full.content is not None:

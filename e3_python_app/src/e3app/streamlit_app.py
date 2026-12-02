@@ -117,7 +117,6 @@ from e3app.pocket_review import (
     add_terminal_trimming_controls,
     discover_pocket_review_dir,
     group_choice_labels,
-    merge_downloaded_pair_plddt,
     merge_pair_viewer_plddt,
     prepare_human_plant_review,
     prepare_pocket_review,
@@ -139,6 +138,10 @@ from e3app.prestructure_hogs import (
 from e3app.research.review_highlights import add_review_highlights
 from e3app.species_composition import member_species_counts, render_species_counts
 from e3app.whatres import WhatResTarget, recorded_whatres_targets
+from e3app.evidence_inspector_ui import show_expression_lookup
+from e3app.full_models import (
+    full_model_atoms, review_inventory, review_model_quality, reviewed_document, show_full_model,
+)
 from e3app.whatres_ui import render_whatres, render_whatres_bundle
 from e3app.orthology import (
     collect_orthology_group_summary,
@@ -2693,23 +2696,24 @@ def _render_external_pair_actions(
         )
         cache_key = f"{key_prefix}_alphafold_confidence_cache"
         cache = st.session_state.setdefault(cache_key, {})
+        pair_accessions = tuple(dict.fromkeys((actions.reference_accession,
+                                              actions.comparison_accession)))
         if st.button(
             "Load AlphaFold confidence for graph and trimming",
             key=f"{key_prefix}_retrieve_alphafold_confidence",
         ):
             loaded: list[str] = []
             failures: list[str] = []
-            for accession in (
-                actions.reference_accession,
-                actions.comparison_accession,
-            ):
-                if accession in cache:
+            for accession in pair_accessions:
+                cached = cache.get(accession)
+                if isinstance(cached, AlphaFoldConfidence) and cached.coordinate_bytes:
                     loaded.append(accession)
                     continue
                 try:
-                    cache[accession] = retrieve_alphafold_confidence(
-                        accession=accession
-                    )
+                    model = retrieve_alphafold_confidence(accession=accession)
+                    if len(cache) >= 8:
+                        cache.pop(next(iter(cache)))
+                    cache[accession] = model
                 except AppError as exc:
                     failures.append(f"{accession}: {exc}")
                 else:
@@ -2724,18 +2728,12 @@ def _render_external_pair_actions(
                 st.warning("; ".join(failures))
         confidence = tuple(
             cache[accession]
-            for accession in (
-                actions.reference_accession,
-                actions.comparison_accession,
-            )
+            for accession in pair_accessions
             if isinstance(cache.get(accession), AlphaFoldConfidence)
         )
         if confidence:
-            st.success(
-                "Cached AlphaFold pLDDT is active in the viewer. Quality "
-                "colouring, the full-width confidence graph and guided "
-                "terminal recommendations are enabled."
-            )
+            st.caption("Downloaded models are available below. The overlay can use pLDDT "
+                       "when the original checksum or the complete native Cα trace matches.")
         else:
             st.info(
                 "Manual terminal display controls remain available. Load exact "
@@ -2838,10 +2836,15 @@ def _render_structural_superposition(
         role: (str(comparison[f"{role}_accession"]), str(comparison[f"{role}_species"]))
         for role in ("reference", "mobile")
     }
+    group_document = read_review_html(bundle, str(group_row["group_review_html"]))
+    model_index = review_inventory(document=group_document, inventory=bundle.models,
+                                   rank=int(group_row["review_rank"]),
+                                   group_id=str(group_row["primary_group_id"]))
     render_whatres(
         models=recorded_whatres_targets(
-            inventory=bundle.models, review_rank=int(group_row["review_rank"]),
+            inventory=model_index, review_rank=int(group_row["review_rank"]),
             group_id=str(group_row["primary_group_id"]), pair_members=pair_members,
+            allow_unverified_upload=True,
         ),
         key=key_prefix, recorded=True, review_dir=bundle.path,
     )
@@ -2860,13 +2863,29 @@ def _render_structural_superposition(
         comparison_accession=comparison["mobile_accession"],
         key_prefix=key_prefix,
     )
-    group_document = read_review_html(bundle, str(group_row["group_review_html"]))
-    pair_document = merge_pair_viewer_plddt(
-        pair_document=read_review_html(bundle, viewer_path), group_document=group_document,
+    group_document = reviewed_document(
+        document=group_document,
+        group_id=str(group_row["primary_group_id"]),
     )
-    pair_document = merge_downloaded_pair_plddt(
-        pair_document=pair_document,
-        confidence_records=downloaded_confidence,
+    pair_document = read_review_html(bundle, viewer_path)
+    # A current public PDB can differ from the coordinates used for the recorded alignment.
+    # Bind downloaded pLDDT to its source before transferring it to transformed pair atoms.
+    for record in downloaded_confidence:
+        if not record.coordinate_bytes:
+            continue
+        if not show_full_model(content=record.coordinate_bytes, filename=f"{record.accession}.pdb",
+                               predicted=True, key=f"{key_prefix}_pair_{record.accession}"):
+            continue
+        for accession, species in set(pair_members.values()):
+            if accession == record.accession:
+                group_document = review_model_quality(
+                    document=group_document, accession=accession, species=species,
+                    digest=hashlib.sha256(record.coordinate_bytes).hexdigest(),
+                    atoms=full_model_atoms(content=record.coordinate_bytes, filename="model.pdb"),
+                    allow_equivalent_trace=True,
+                )
+    pair_document = merge_pair_viewer_plddt(
+        pair_document=pair_document, group_document=group_document,
     )
     viewer_document = add_terminal_trimming_controls(
         annotate_pair_evidence_html(
@@ -3555,21 +3574,24 @@ def _render_expression_section(
     config: AppConfig,
 ) -> None:
     """Render candidate expression with explicit tissue and evidence-state controls."""
+    show_expression_lookup(connection=connection, config=config)
     relations = relations_for_section(connection, "expression")
-    if "candidate_expression_context_summary" not in relations:
+    if ("candidate_expression_context_summary" not in relations or not connection.execute(
+        "SELECT EXISTS (SELECT 1 FROM candidate_expression_context_summary LIMIT 1)"
+    ).fetchone()[0]):
         st.warning(
             "This data release does not yet contain candidate-by-tissue expression rows. "
-            "The legacy summary can distinguish mapping status, but zero count fields on "
-            "NOT_MAPPED rows mean no mapped evidence, not measured zero expression."
+            "The summary may still contain measured context counts. An unmapped protein has "
+            "unknown expression. Use the exact lookup above to inspect a member and its species."
         )
         _render_section(connection=connection, config=config, section="expression")
         return
     relation = "candidate_expression_context_summary"
     st.subheader("Candidate expression by tissue and biological context")
     st.caption(
-        "Each row is one gene in one Atlas experiment group. Expression is the Atlas "
-        "median TPM (TPM ≥ 0.5 is positive); the minimum, quartiles and maximum remain "
-        "available. FPKM is used only when an experiment has no TPM matrix."
+        "Each row links a member to its Atlas gene and experimental condition. Read the "
+        "recorded statistic, expression unit and positivity flag together. The workflow "
+        "prefers TPM where available and uses FPKM for experiments that only report FPKM."
     )
     species_values = distinct_text_values(
         connection=connection,
@@ -4119,11 +4141,16 @@ def _render_selected_pocket_review(
         connection: Optional release for domain coordinates.
     """
     row = selected_group_row(bundle, group_page)
+    document = read_group_html(bundle, group_page, focus)
     if focus == "structure":
+        model_index = review_inventory(
+            document=document, inventory=bundle.models, rank=int(row["review_rank"]),
+            group_id=str(row["primary_group_id"]),
+        )
         render_whatres(
             models=recorded_whatres_targets(
-                inventory=bundle.models, review_rank=int(row["review_rank"]),
-                group_id=str(row["primary_group_id"]),
+                inventory=model_index, review_rank=int(row["review_rank"]),
+                group_id=str(row["primary_group_id"]), allow_unverified_upload=True,
             ),
             key=key_prefix, recorded=True, review_dir=bundle.path,
         )
@@ -4156,7 +4183,8 @@ def _render_selected_pocket_review(
         f"{row['lead_cluster_id']} | reference {row['reference_accession']} | "
         f"{row['alignment_sequence_count']} aligned sequences"
     )
-    document = read_group_html(bundle, group_page, focus)
+    if focus == "structure":
+        document = reviewed_document(document=document, group_id=str(row["primary_group_id"]))
     document = add_review_highlights(
         document=document, group_id=str(row["primary_group_id"]), connection=connection,
     )
@@ -4447,6 +4475,7 @@ def _render_prepared_hog_model(
     render_whatres(
         models=(WhatResTarget(
             label=f"{accession} · AlphaFold Database", content=model, filename="alphafold.cif",
+            from_alphafold_database=True,
         ),),
         key=f"{key_prefix}_prepared_hog_model",
     )

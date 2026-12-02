@@ -4,6 +4,11 @@ This changelog consolidates the package's historical release notes. Entries are 
 
 <!-- generated-by: consolidate_release_notes.py -->
 
+## v0.17.1
+
+- Accept explicit InterPro catalogue entries and credit direct or integrated IPR034750 as cereblon substrate-receptor evidence.
+- Prepare a separate full Dundee build, require tissue-level evidence and audit group ranks and resource contents against the earlier release.
+
 ## v0.17.0
 
 - Add optional LoL-align execution in both structural workflow routes, with explicit

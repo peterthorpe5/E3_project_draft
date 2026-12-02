@@ -60,6 +60,7 @@ class WhatResTarget:
     group_id: str = ""
     species: str = ""
     from_alphafold_database: bool = False
+    predicted_confidence: bool = False
     residue_report: ResidueReport | None = None
     review_accession: str = ""
 
@@ -146,6 +147,7 @@ def whatres_structure_id(*, filename: str) -> str:
 def recorded_whatres_targets(
     *, inventory: pd.DataFrame, review_rank: int, group_id: str,
     pair_members: Mapping[str, tuple[str, str]] | None = None,
+    allow_unverified_upload: bool = False,
 ) -> tuple[WhatResTarget, ...]:
     """Find eligible original or public coordinates for the selected group or pair.
 
@@ -154,15 +156,17 @@ def recorded_whatres_targets(
         review_rank: Selected review rank within the bundle.
         group_id: Exact group identifier from the selected review index row.
         pair_members: Optional role, accession and species from the pair index.
+        allow_unverified_upload: Offer a separately labelled local model for older reviews.
 
     Returns:
         Models with an unambiguous source row and a checksum or public accession.
     """
-    if inventory.empty:
-        return ()
-    selected = inventory.loc[
-        inventory["review_rank"].eq(review_rank) & inventory["primary_group_id"].eq(group_id)
-    ]
+    required = {"review_rank", "primary_group_id", "candidate_accession", "species_column"}
+    selected = inventory.iloc[:0]
+    if required.issubset(inventory.columns):
+        selected = inventory.loc[
+            inventory["review_rank"].eq(review_rank) & inventory["primary_group_id"].eq(group_id)
+        ]
     checksums: dict[tuple[str, str], list[str]] = {}
     for row in selected.itertuples(index=False):
         member = (str(row.candidate_accession), str(row.species_column))
@@ -173,11 +177,11 @@ def recorded_whatres_targets(
     targets = []
     for role, (accession, species) in choices:
         digests = checksums.get((accession, species), [])
-        if len(digests) != 1:
+        if len(digests) > 1:
             continue
-        digest = digests[0] if SHA256_PATTERN.fullmatch(digests[0]) else ""
+        digest = digests[0] if digests and SHA256_PATTERN.fullmatch(digests[0]) else ""
         public_accession = normalise_uniprot_accession(value=accession) or ""
-        if digest or public_accession:
+        if digest or public_accession or (allow_unverified_upload and accession):
             prefix = f"{role.capitalize()} · " if role else ""
             targets.append(WhatResTarget(
                 label=f"{prefix}{accession} · {species.replace('_', ' ')}",

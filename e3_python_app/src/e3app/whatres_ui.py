@@ -26,6 +26,7 @@ from e3app.whatres import (
     whatres_structure_id,
 )
 
+from e3app.full_models import show_full_model
 from e3app.whatres_residue_ui import render_residue_controls
 
 MAX_SESSION_SCORES = 64
@@ -39,7 +40,7 @@ WHATRES_SETUP = (
 def _review_coordinates(*, target: WhatResTarget, key: str) -> WhatResTarget:
     """Offer full coordinates for the selected trace and identify the file's provenance."""
     use_alphafold = bool(target.alphafold_accession)
-    if use_alphafold and target.model_sha256:
+    if use_alphafold:
         source = st.radio(
             label="Full model source", options=("AlphaFold Database", "Original review file"),
             horizontal=True, key=f"{key}_whatres_source",
@@ -73,10 +74,13 @@ def _review_coordinates(*, target: WhatResTarget, key: str) -> WhatResTarget:
             content=coordinates, filename="alphafold.cif", model_sha256="",
             from_alphafold_database=True,
         )
-    st.caption(f"{target.label} · original SHA-256 `{target.model_sha256}`")
+    if target.model_sha256:
+        st.caption(f"{target.label} · original SHA-256 `{target.model_sha256}`")
+    else:
+        st.caption("This review has no file checksum. An uploaded model opens separately.")
     uploaded = st.file_uploader(
         label="Original full-atom structure", type=["pdb", "cif", "mmcif"],
-        key=f"{key}_whatres_coordinates_{target.model_sha256}",
+        key=f"{key}_whatres_coordinates_{target.model_sha256 or target.label}",
         help="Use the unchanged coordinate file from the original E3 run, up to 20 MB.",
     )
     if uploaded is None:
@@ -85,6 +89,9 @@ def _review_coordinates(*, target: WhatResTarget, key: str) -> WhatResTarget:
         st.warning("The original structure exceeds 20 MB.")
         return target
     content = uploaded.getvalue()
+    if not target.model_sha256:
+        return replace(target, label=f"{target.label} · unverified local model",
+                       content=content, filename=MODEL_ID + Path(uploaded.name).suffix)
     if sha256(content).hexdigest() != target.model_sha256:
         st.warning("The supplied model SHA-256 differs from the original review model.")
         return target
@@ -119,6 +126,8 @@ def render_whatres(
         The selected full coordinates and their provenance, when available.
     """
     with st.expander("Model geometry (WhatRes)", expanded=True):
+        st.caption("Open the full model here to inspect its atoms, colour by pLDDT and trim "
+                   "the display. WhatRes installation enables the additional geometry scores.")
         with st.popover("❓ WhatRes help"):
             st.markdown(
                 "**Realism (0–100)** describes how typical the model's atomic geometry "
@@ -174,6 +183,19 @@ def render_whatres(
                 target = _review_coordinates(target=selected, key=key)
         else:
             st.caption(prompt or "This selection has no saved checksum or supported accession.")
+        if target is not None and target.content:
+            quality = show_full_model(content=target.content, filename=target.filename,
+                                      predicted=target.from_alphafold_database or
+                                      target.predicted_confidence, key=key)
+            if quality and recorded and target.group_id and target.review_accession:
+                digest = sha256(target.content).hexdigest()
+                if target.model_sha256 == digest or target.from_alphafold_database:
+                    models_cache = st.session_state.setdefault("verified_review_models", {})
+                    entry = (target.group_id, target.review_accession, target.species, digest)
+                    if entry not in models_cache and len(models_cache) >= 8:
+                        models_cache.pop(next(iter(models_cache)))
+                    models_cache[entry] = (target.filename, target.content,
+                                           target.from_alphafold_database)
         identity = (
             _score_identity(target=target, directory=directory)
             if target is not None and directory is not None else None

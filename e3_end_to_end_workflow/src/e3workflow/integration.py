@@ -15,6 +15,7 @@ import duckdb
 from e3workflow import __version__
 from e3workflow.config import WorkflowConfig
 from e3workflow.errors import StageError
+from e3workflow.full_release import AUDIT, audit_full_release
 from e3workflow.excel_reporting import create_final_results_workbook
 from e3workflow.io_utils import (
     atomic_write_json,
@@ -1343,7 +1344,13 @@ def run_integrated_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
             config=config,
             output_path=final_root / "final_candidate_recommendations.xlsx",
         )
+        if AUDIT in config.stage("10_integrated_resource").expected_outputs:
+            audit_full_release(connection=connection, report=stage_root / AUDIT)
         connection.execute("CHECKPOINT")
+    except StageError:
+        connection.close()
+        temporary_database.unlink(missing_ok=True)
+        raise
     except duckdb.Error as exc:
         connection.close()
         temporary_database.unlink(missing_ok=True)
