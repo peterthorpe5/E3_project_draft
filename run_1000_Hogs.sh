@@ -41,3 +41,4 @@ bash ./submit_e3_controller_slurm.sh \
     --resume \
     -- \
     --slurm-status-command sacct
+

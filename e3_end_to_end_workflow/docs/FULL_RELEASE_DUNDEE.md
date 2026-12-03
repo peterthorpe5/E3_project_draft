@@ -1,5 +1,7 @@
 # Rebuilding the All-1972 E3 resource on Dundee
 
+For the 3 December rebuild using all 37 accepted domain accessions, use the [expanded catalogue and replacement build](DUNDEE_DOMAINS37.md). The recovery procedure below applies to the earlier 2 December configuration.
+
 The app reads published scores and expression tables. Correcting the biochemical catalogue changes those results when the workflow regenerates them. Keep the existing All-1972 configuration, DuckDB and review bundles in place. Use a new run directory and keep the inputs from the original cluster installation accessible.
 
 ## Recover an interrupted run
@@ -76,3 +78,23 @@ python -m e3workflow.full_release audit \
 The standalone audit also checks that Q5E916 receives CULT credit in its member rows and that the corresponding HOG has at least one domain-supported species.
 
 A failed audit names the missing evidence. Check the input manifest and the corresponding scientific stage before selecting the new release in the app. Observed zeros are valid RNA-seq values. Missing or ambiguous identifier mappings and missing tissue labels remain visible as separate states.
+
+## Compare a proposed domain catalogue before a full build
+
+Once Stage 06 has published its Parquets, compare a candidate catalogue on the same annotations. Point `--config` at the run that produced the Parquets and choose a new output directory outside that run. The audit can run while Stage 07 is active. It uses two DuckDB threads and requires no Atlas data or network access.
+
+```bash
+cd /gpfs/uod-scale-01/cluster/gjb_lab/pthorpe001/2026_E3_protac/E3_project_draft
+E3_RUNS="$(dirname "$PWD")/analysis/e3_end_to_end_runs"
+E3_DECEMBER=grant_aligned_all1972_cult_rnaseq_20261202
+E3_CONFIG="$E3_RUNS/workflow_configs/$E3_DECEMBER.yaml"
+E3_PILOT="$PWD/e3_end_to_end_workflow/data/e3_domain_catalogue_pilot_20261203.tsv"
+E3_AUDIT="$E3_RUNS/catalogue_audits/${E3_DECEMBER}_pilot_20261203"
+conda run --no-capture-output --name e3_end_to_end_workflow \
+  python -m e3workflow.domain_catalogue_audit \
+  --config "$E3_CONFIG" --catalogue "$E3_PILOT" --output-dir "$E3_AUDIT"
+```
+
+`member_changes.tsv` lists changes of status with their matching accessions. `species_support.tsv` retains all target species present in each group and the number of assessed proteins. In `group_support.tsv`, each row is a discovery cluster plus its primary HOG or orthogroup. One HOG can have several contributing discovery clusters. The two gate columns refer to the domain criterion alone. An empty fraction denotes zero assessed species. `inputs.tsv` records the input paths and SHA-256 digests.
+
+For a fresh sibling run with the same source settings, set `E3_BASE_CONFIG` to the source YAML, `E3_RUN_NAME` to an unused name and `E3_NEW_CONFIG` to its matching new YAML path. Set `E3_DOMAIN_CATALOGUE` to the accepted catalogue before calling the launcher's `prepare`, `plan` and `submit` commands. The default catalogue is `data/e3_domain_catalogue.tsv`. Any non-default Atlas manifest used for the source run must also be selected through `E3_ATLAS_MANIFEST`. See the [catalogue review](DOMAIN_CATALOGUE_REVIEW_20261203.md) and [accession decisions](domain_catalogue_decisions_20261203.tsv).

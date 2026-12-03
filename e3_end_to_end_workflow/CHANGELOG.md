@@ -4,6 +4,11 @@ This changelog consolidates the package's historical release notes. Entries are 
 
 <!-- generated-by: consolidate_release_notes.py -->
 
+## v0.17.3
+
+- Adopt the reviewed 37-entry catalogue for plant E3 scoring. Archive the former ten accessions for historical comparisons.
+- Add a Dundee replacement launcher that binds the new build to the accepted catalogue, checks completed RNA-seq evidence, drains the previous Slurm run and submits a fresh All-1972 campaign.
+
 ## v0.17.2
 
 - Give the Dundee expression worker an independent Snakemake allocation. The default full-release request is 8 CPU threads, 256000 MB and 24 hours, with up to 150 eligible jobs across the workflow.

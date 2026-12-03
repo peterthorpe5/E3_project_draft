@@ -74,6 +74,8 @@ For an interrupted Dundee All-1972 rebuild, v0.17.2 can unlock the existing run 
 
 ## How to start
 
+Workflow v0.17.3 uses the reviewed 37-entry plant E3 catalogue. To replace the 2 December All-1972 campaign on Dundee, follow the [replacement build instructions](docs/DUNDEE_DOMAINS37.md).
+
 For a future complete run, add an enabled `human_plant_extension` section to
 the normal immutable workflow YAML and launch the repository as usual:
 

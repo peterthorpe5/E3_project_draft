@@ -11,6 +11,7 @@ run_name="${E3_RUN_NAME:-grant_aligned_all1972_cult_rnaseq_20261202}"
 new_config="${E3_NEW_CONFIG:-$(dirname "$source_config")/$run_name.yaml}"
 atlas="${E3_ATLAS_MANIFEST:-$project/analysis/expression_atlas_rebuild_v0_5_1_20260804/manifests/e3_workflow_expression_resources.tsv}"
 workflow="$repo/e3_end_to_end_workflow"
+catalogue="${E3_DOMAIN_CATALOGUE:-$workflow/data/e3_domain_catalogue.tsv}"
 environment="${E3_WORKFLOW_ENV:-e3_end_to_end_workflow}"
 account="${E3_SLURM_ACCOUNT:-barton}"
 partition="${E3_SLURM_PARTITION:-barton}"
@@ -39,7 +40,7 @@ case "${1:-help}" in
     "${conda_cmd[@]}" python -m pip install --no-deps --editable "$workflow"
     "${conda_cmd[@]}" python -m e3workflow.full_release prepare \
       --source "$source_config" --output "$new_config" --run-name "$run_name" \
-      --catalogue "$workflow/data/e3_domain_catalogue.tsv" \
+      --catalogue "$catalogue" \
       --expression-manifest "$atlas" --with-human-review \
       --expression-threads "$expression_threads" --expression-memory-mb "$expression_memory" \
       --expression-runtime-minutes "$expression_runtime"
