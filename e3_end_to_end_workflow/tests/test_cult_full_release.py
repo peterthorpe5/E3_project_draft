@@ -6,8 +6,8 @@ import duckdb
 import pytest
 import yaml
 
-from e3workflow.config import load_config
-from e3workflow.errors import StageError
+from e3workflow.config import ExpressionAnalysisConfig, load_config
+from e3workflow.errors import ConfigurationError, StageError
 from e3workflow.full_release import (
     AUDIT,
     CONTEXT,
@@ -200,7 +200,7 @@ def full_database(tmp_path):
     """Create populated relations for both the audit and command-line acceptance tests."""
     path = tmp_path / "full.duckdb"
     specifications = {
-        CONTEXT: "0.0 AS expression_value, 'leaf' AS organism_part, "
+        CONTEXT: "0.0 AS expression_value, false AS expression_positive, 'leaf' AS organism_part, "
         "'MAPPED_WITH_TISSUE' AS metadata_status",
         "domain_summary": "'c1' AS cluster_id, 'N0.HOG0003902' AS primary_group_id, "
         "'Q5E916' AS member_accession, 'Arabidopsis' AS species_column, "
@@ -219,6 +219,58 @@ def full_database(tmp_path):
         for name in EXPECTED:
             conn.execute(f"CREATE TABLE {name} AS SELECT " + specifications.get(name, "1 AS x"))
     return path
+
+
+@pytest.mark.parametrize(("original", "override", "expected"),
+                         [(0, None, 0.5), (0, 1, 1), (2, None, 2), (2, 0, None)])
+def test_prepare_expression_cutoff_from_legacy_source(release_inputs, original, override, expected):
+    """Freeze a positive cutoff in a new derived stage and retain the old release."""
+    source, manifest, output = release_inputs
+    data = yaml.safe_load(source.read_bytes())
+    data["analysis"]["expression"]["minimum_expression_value"] = original
+    source.write_text(yaml.safe_dump(data))
+    baseline = source.read_bytes()
+    args = ["prepare", "--source", str(source), "--output", str(output),
+            "--run-name", "positive", "--catalogue", str(CATALOGUE),
+            "--expression-manifest", str(manifest)]
+    if override is not None:
+        args.extend(["--minimum-expression-value", str(override)])
+    if expected is None:
+        assert main(argv=args) == 2 and not output.exists()
+    else:
+        assert main(argv=args) == 0
+        child = load_config(path=output)
+        assert child.analysis.expression == ExpressionAnalysisConfig(expected, 0.5)
+        assert child.stage("07_expression").evidence_mode == "derive"
+        assert child.stage("08_shortlist_gate").evidence_mode == "derive"
+    assert source.read_bytes() == baseline
+
+
+@pytest.mark.parametrize(
+    ("cutoff", "breadth"),
+    [(0, 0.5), (-1, 0.5), (float("nan"), 0.5), (0.5, 0), (1, 1.01), (True, 0.5)],
+)
+def test_scoring_rejects_invalid_thresholds(cutoff, breadth):
+    """Reject settings that would mark zero or missing breadth as qualifying evidence."""
+    with pytest.raises(ConfigurationError):
+        ExpressionAnalysisConfig(cutoff, breadth).validate_for_scoring()
+    ExpressionAnalysisConfig(0.5, 1).validate_for_scoring()
+
+
+def test_release_audit_checks_measured_zero_and_cutoff_boundary(full_database, tmp_path):
+    """Validate stored flags against the requested cutoff, including a measured zero."""
+    args = ["audit", "--database", str(full_database), "--report", str(tmp_path / "audit.tsv"),
+            "--expression-config", str(SOURCE)]
+    with duckdb.connect(str(full_database)) as conn:
+        conn.execute(f"INSERT INTO {CONTEXT} VALUES (0.5, true, 'leaf', 'MAPPED_WITH_TISSUE')")
+    assert main(argv=args) == 0
+    with duckdb.connect(str(full_database)) as conn:
+        conn.execute(f"UPDATE {CONTEXT} SET expression_positive=true WHERE expression_value=0")
+    assert main(argv=args) == 2
+    assert "mismatch" in (tmp_path / "audit.tsv").read_text()
+    with duckdb.connect(str(full_database)) as conn:
+        conn.execute(f"ALTER TABLE {CONTEXT} DROP COLUMN expression_positive")
+    assert main(argv=args) == 2
 
 
 def test_audit_exercises_data_values_and_prevents_incomplete_handoff(full_database, tmp_path):
@@ -325,7 +377,8 @@ def test_dundee_wrapper_keeps_sources_separate_and_requests_both_reviews(tmp_pat
     }
     command = ["bash", str(ROOT / "scripts/rebuild_full_release_dundee.sh")]
     for setting in ("E3_MAX_JOBS", "E3_EXPRESSION_THREADS", "E3_EXPRESSION_MEMORY_MB",
-                    "E3_EXPRESSION_RUNTIME_MINUTES"):
+                    "E3_EXPRESSION_RUNTIME_MINUTES", "E3_MINIMUM_EXPRESSION_VALUE",
+                    "E3_ATLAS_MANIFEST", "E3_BASE_CONFIG"):
         env.pop(setting, None)
     for action in ("prepare", "plan", "submit", "resume", "status", "help"):
         subprocess.run([*command, action], env=env, check=True, capture_output=True)
@@ -334,6 +387,15 @@ def test_dundee_wrapper_keeps_sources_separate_and_requests_both_reviews(tmp_pat
     assert arguments.count("run_expression=8") == 3
     assert arguments.count("run_expression:mem_mb=256000") == 3
     assert arguments.count("run_expression:runtime=1440") == 3
+    assert "--expression-manifest" in arguments
+    source = str(directory / "December config.yaml")
+    inherited = {**env, "E3_BASE_CONFIG": source, "E3_MINIMUM_EXPRESSION_VALUE": "0.5"}
+    log.write_text("")
+    subprocess.run([*command, "prepare"], env=inherited, check=True, capture_output=True)
+    prepare = log.read_text().splitlines()
+    assert prepare[prepare.index("--source") + 1] == source
+    assert prepare[prepare.index("--minimum-expression-value") + 1] == "0.5"
+    assert "--expression-manifest" not in prepare
     log.write_text("")
     overrides = dict(
         env, E3_MAX_JOBS="200", E3_EXPRESSION_MEMORY_MB="128000",
@@ -370,3 +432,4 @@ def test_dundee_wrapper_keeps_sources_separate_and_requests_both_reviews(tmp_pat
     )
     assert "full_release_rank_changes.tsv" in result.stdout
     assert str(baseline) in log.read_text().splitlines()
+    assert "--expression-config" in log.read_text().splitlines()

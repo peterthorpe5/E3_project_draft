@@ -1345,7 +1345,8 @@ def run_integrated_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
             output_path=final_root / "final_candidate_recommendations.xlsx",
         )
         if AUDIT in config.stage("10_integrated_resource").expected_outputs:
-            audit_full_release(connection=connection, report=stage_root / AUDIT)
+            audit_full_release(connection=connection, report=stage_root / AUDIT,
+                               expression_policy=config.analysis.expression)
         connection.execute("CHECKPOINT")
     except StageError:
         connection.close()

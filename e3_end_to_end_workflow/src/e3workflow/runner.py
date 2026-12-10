@@ -630,6 +630,10 @@ def execute_stage(
                 f"e3workflow.runner.run_internal_stage(stage_name={stage_name!r})"
             ),
         }
+        if stage.enabled and stage.command and config.mode == "production" and (
+            stage_name == "07_expression"
+        ):
+            config.analysis.expression.validate_for_scoring()
         if not stage.enabled:
             status = "skipped_optional"
             execution.update(

@@ -9,7 +9,10 @@ source_name=grant_aligned_corrected_expression_structural_all1972_v0_16_0_202609
 source_config="${E3_BASE_CONFIG:-$runs/workflow_configs/$source_name.yaml}"
 run_name="${E3_RUN_NAME:-grant_aligned_all1972_cult_rnaseq_20261202}"
 new_config="${E3_NEW_CONFIG:-$(dirname "$source_config")/$run_name.yaml}"
-atlas="${E3_ATLAS_MANIFEST:-$project/analysis/expression_atlas_rebuild_v0_5_1_20260804/manifests/e3_workflow_expression_resources.tsv}"
+atlas="${E3_ATLAS_MANIFEST:-}"
+if [[ -z "$atlas" && -z "${E3_BASE_CONFIG:-}" ]]; then
+  atlas="$project/analysis/expression_atlas_rebuild_v0_5_1_20260804/manifests/e3_workflow_expression_resources.tsv"
+fi
 workflow="$repo/e3_end_to_end_workflow"
 catalogue="${E3_DOMAIN_CATALOGUE:-$workflow/data/e3_domain_catalogue.tsv}"
 environment="${E3_WORKFLOW_ENV:-e3_end_to_end_workflow}"
@@ -37,13 +40,20 @@ scheduler_args=(--slurm-status-command sacct --set-threads "run_expression=$expr
 
 case "${1:-help}" in
   prepare)
+    expression_args=()
+    if [[ -n "$atlas" ]]; then
+      expression_args+=(--expression-manifest "$atlas")
+    fi
+    if [[ -n "${E3_MINIMUM_EXPRESSION_VALUE:-}" ]]; then
+      expression_args+=(--minimum-expression-value "$E3_MINIMUM_EXPRESSION_VALUE")
+    fi
     "${conda_cmd[@]}" python -m pip install --no-deps --editable "$workflow"
     "${conda_cmd[@]}" python -m e3workflow.full_release prepare \
       --source "$source_config" --output "$new_config" --run-name "$run_name" \
       --catalogue "$catalogue" \
-      --expression-manifest "$atlas" --with-human-review \
+      --with-human-review \
       --expression-threads "$expression_threads" --expression-memory-mb "$expression_memory" \
-      --expression-runtime-minutes "$expression_runtime"
+      --expression-runtime-minutes "$expression_runtime" ${expression_args[@]+"${expression_args[@]}"}
     ;;
   unlock)
     cd -- "$workflow"
@@ -104,7 +114,7 @@ case "${1:-help}" in
     new_db="$new_dir/10_integrated_resource/duckdb/e3_integrated_resource.duckdb"
     review_dir="$new_dir/human_plant_structural_extension"
     "${conda_cmd[@]}" python -m e3workflow.full_release audit \
-      --database "$new_db" --baseline-database "$old_db" \
+      --database "$new_db" --baseline-database "$old_db" --expression-config "$new_config" \
       --report "$new_dir/qc/full_release_comparison.tsv" \
       --rank-changes "$new_dir/qc/full_release_rank_changes.tsv"
     for manifest in "$new_dir/11_app_ready/stage_manifest.json" \

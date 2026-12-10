@@ -8,9 +8,11 @@ import shutil
 from pathlib import Path
 from typing import Any, Mapping
 
-from e3workflow.config import WorkflowConfig
+from e3workflow.config import ExpressionAnalysisConfig, WorkflowConfig
 from e3workflow.errors import StageError
-from e3workflow.io_utils import sha256_file, write_tsv
+from e3workflow.io_utils import read_tsv, sha256_file, write_tsv
+
+EXPRESSION_QC = "qc/expression_validation.tsv"
 
 STAGE08_DERIVED_OUTPUTS = frozenset(
     {
@@ -100,6 +102,34 @@ def _link_or_copy(source: Path, destination: Path) -> str:
         return "copied"
 
 
+def check_expression_qc(*, report: Path, expected: ExpressionAnalysisConfig) -> None:
+    """Check that a saved expression summary used the requested positive cutoffs.
+
+    Args:
+        report: Stage 07 validation TSV covered by the parent output inventory.
+        expected: Settings for the release that will consume the evidence.
+
+    Raises:
+        WorkflowError: If the report is unreadable or the cutoffs are invalid.
+        StageError: If the report lacks a single matching pair of cutoffs.
+    """
+    expected.validate_for_scoring()
+    _, rows = read_tsv(path=report)
+    if len(rows) != 1:
+        raise StageError(f"Expected one RNA-seq threshold record in {report}")
+    try:
+        cutoff = float(rows[0]["minimum_median_expression_value"])
+        breadth = float(rows[0]["minimum_positive_context_fraction"])
+    except (KeyError, ValueError) as exc:
+        raise StageError(f"Invalid RNA-seq cutoffs in {report}. Derive Stage 07.") from exc
+    if (cutoff, breadth) != (expected.minimum_expression_value, expected.broad_positive_fraction):
+        raise StageError(
+            f"Recorded RNA-seq cutoffs ({cutoff}, {breadth}) differ from the requested "
+            f"({expected.minimum_expression_value}, {expected.broad_positive_fraction}). "
+            "Derive Stage 07 from the Atlas measurements."
+        )
+
+
 def import_parent_stage(
     *,
     config: WorkflowConfig,
@@ -129,6 +159,10 @@ def import_parent_stage(
             f"Parent stage is not complete: {stage_name} status={manifest.get('status')}"
         )
     inventory = _output_inventory(manifest)
+    if stage_name == "07_expression" and config.mode == "production":
+        report = parent_stage_root / EXPRESSION_QC
+        _validate_parent_file(source=report, relative_path=EXPRESSION_QC, inventory=inventory)
+        check_expression_qc(report=report, expected=config.analysis.expression)
     imported_rows: list[dict[str, Any]] = []
     for relative_path in config.stage(stage_name).expected_outputs:
         if stage_name == "08_shortlist_gate" and relative_path in STAGE08_DERIVED_OUTPUTS:

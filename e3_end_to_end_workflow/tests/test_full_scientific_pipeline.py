@@ -448,7 +448,10 @@ def test_downloaded_evidence_to_app_ready_release(
                     "TPM",
                     "fixture",
                     "a" * 64,
-                )
+                ),
+                ("E-MTAB-1", species, gene, gene, "root", 0.0,
+                 None, None, None, None, None, "single_value", "single_value",
+                 "TPM", "fixture", "a" * 64),
             ],
         )
     expression_manifest = build_expression_manifest(
@@ -657,6 +660,14 @@ def test_downloaded_evidence_to_app_ready_release(
             "three_dimensional_position_status "
             "FROM final_candidate_prioritisation"
         ).fetchone()
+        assert connection.execute(
+            "SELECT count(*), count_if(expression_positive) FROM "
+            "candidate_expression_context_summary WHERE expression_value=0"
+        ).fetchone() == (2, 0)
+        assert connection.execute(
+            "SELECT DISTINCT context_count, positive_context_count, broad_expression_supported "
+            "FROM candidate_expression_summary WHERE mapping_status='MAPPED_UNIQUE'"
+        ).fetchall() == [(2, 1, True)]
         tables = {
             row[0]
             for row in connection.execute("SHOW TABLES").fetchall()

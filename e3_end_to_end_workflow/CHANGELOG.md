@@ -4,6 +4,13 @@ This changelog consolidates the package's historical release notes. Entries are 
 
 <!-- generated-by: consolidate_release_notes.py -->
 
+## v0.17.4
+
+- Require positive RNA-seq measurement and breadth cutoffs for new scoring. A fresh full-release
+  build restores 0.5 when its source used zero and accepts a named positive cutoff.
+- Check both cutoffs before importing Stage 07 outputs. Full-release verification compares the
+  stored context flags with the frozen scoring rule, including measured zeroes.
+
 ## v0.17.3
 
 - Adopt the reviewed 37-entry catalogue for plant E3 scoring. Archive the former ten accessions for historical comparisons.

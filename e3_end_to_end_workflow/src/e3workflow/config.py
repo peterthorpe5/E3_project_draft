@@ -14,6 +14,8 @@ import yaml
 
 from e3workflow.errors import ConfigurationError
 
+DEFAULT_MINIMUM_EXPRESSION_VALUE = 0.5
+
 STAGE_NAMES = (
     "00_inputs",
     "01_prepared_proteomes",
@@ -403,6 +405,22 @@ class ExpressionAnalysisConfig:
 
     minimum_expression_value: float
     broad_positive_fraction: float
+
+    def validate_for_scoring(self) -> None:
+        """Check that a measured zero and zero positive contexts cannot earn support.
+
+        Raises:
+            ConfigurationError: If either scoring cutoff is invalid. Historical
+                configurations can still be loaded to inspect completed releases.
+        """
+        cutoff = _number(self.minimum_expression_value, "minimum_expression_value", minimum=0.0)
+        breadth = _number(self.broad_positive_fraction, "broad_positive_fraction",
+                          minimum=0.0, maximum=1.0)
+        if cutoff == 0 or breadth == 0:
+            raise ConfigurationError(
+                "RNA-seq scoring requires minimum_expression_value > 0 and "
+                "broad_positive_fraction > 0. Prepare a new run with positive cutoffs."
+            )
 
 
 @dataclass(frozen=True)
@@ -1009,7 +1027,7 @@ def _analysis_config(root: Mapping[str, Any], base: Path) -> AnalysisConfig:
         ),
         expression=ExpressionAnalysisConfig(
             minimum_expression_value=_number(
-                expression.get("minimum_expression_value", 0.5),
+                expression.get("minimum_expression_value", DEFAULT_MINIMUM_EXPRESSION_VALUE),
                 "analysis.expression.minimum_expression_value",
                 minimum=0.0,
             ),

@@ -1,5 +1,42 @@
 # Rebuilding the All-1972 E3 resource on Dundee
 
+## Correct the December RNA-seq cutoff
+
+The 3 December v0.17.3 build inherited a cutoff of zero. Stage 07 used an inclusive comparison.
+All 32,981,864 measured context rows qualified, including 13,566,332 exact zeroes. These rows
+include observations repeated across discovery clusters. All 86 selected experiments used TPM.
+Broad support required at least half the measured contexts for a uniquely mapped member.
+
+Start a sibling run from the completed December configuration. The example selects at least
+0.5 TPM in each context, the project's earlier corrected-expression setting. The generic workflow
+prefers TPM within an experiment and records any FPKM fallback in the original units. A measured
+zero counts in the breadth denominator. Missing and ambiguous expression mappings remain unknown.
+
+On the Dundee login node, after pulling and installing v0.17.4, run these commands in one shell.
+For another cutoff, set both a new run name and its numerical value.
+
+```bash
+cd /gpfs/uod-scale-01/cluster/gjb_lab/pthorpe001/2026_E3_protac/E3_project_draft
+export E3_RUNS="$PWD/../analysis/e3_end_to_end_runs"
+E3_PREVIOUS=grant_aligned_all1972_domains37_rnaseq_20261203
+export E3_BASE_CONFIG="$E3_RUNS/workflow_configs/$E3_PREVIOUS.yaml"
+export E3_DOMAIN_CATALOGUE="$E3_RUNS/workflow_configs/$E3_PREVIOUS.inputs/catalogue.tsv"
+export E3_RUN_NAME=grant_aligned_all1972_domains37_rnaseq_tpm0p5_20261208
+export E3_MINIMUM_EXPRESSION_VALUE=0.5
+export E3_NEW_CONFIG="$E3_RUNS/workflow_configs/$E3_RUN_NAME.yaml"
+export E3_BASELINE_DB="$E3_RUNS/$E3_PREVIOUS/10_integrated_resource/duckdb/e3_integrated_resource.duckdb"
+export E3_MAX_JOBS=150
+E3_BUILD=e3_end_to_end_workflow/scripts/rebuild_full_release_dundee.sh
+bash "$E3_BUILD" prepare && bash "$E3_BUILD" plan && bash "$E3_BUILD" submit
+```
+
+The new configuration reuses the Atlas inputs specified in the source YAML, derives Stage 07
+and rebuilds the shortlist, integrated rankings and review bundles. Inspect the controller with
+`bash "$E3_BUILD" status`. After completion, run `bash "$E3_BUILD" verify` with the same
+settings. Verify the cutoff and breadth in `07_expression/qc/expression_validation.tsv`, check
+for zero flag disagreements in `qc/full_release_comparison.tsv` and use
+`qc/full_release_rank_changes.tsv` to compare final ranks with the December source release.
+
 For the 3 December rebuild using all 37 accepted domain accessions, use the [expanded catalogue and replacement build](DUNDEE_DOMAINS37.md). The recovery procedure below applies to the earlier 2 December configuration.
 
 The app reads published scores and expression tables. Correcting the biochemical catalogue changes those results when the workflow regenerates them. Keep the existing All-1972 configuration, DuckDB and review bundles in place. Use a new run directory and keep the inputs from the original cluster installation accessible.
@@ -97,4 +134,4 @@ conda run --no-capture-output --name e3_end_to_end_workflow \
 
 `member_changes.tsv` lists changes of status with their matching accessions. `species_support.tsv` retains all target species present in each group and the number of assessed proteins. In `group_support.tsv`, each row is a discovery cluster plus its primary HOG or orthogroup. One HOG can have several contributing discovery clusters. The two gate columns refer to the domain criterion alone. An empty fraction denotes zero assessed species. `inputs.tsv` records the input paths and SHA-256 digests.
 
-For a fresh sibling run with the same source settings, set `E3_BASE_CONFIG` to the source YAML, `E3_RUN_NAME` to an unused name and `E3_NEW_CONFIG` to its matching new YAML path. Set `E3_DOMAIN_CATALOGUE` to the accepted catalogue before calling the launcher's `prepare`, `plan` and `submit` commands. The default catalogue is `data/e3_domain_catalogue.tsv`. Any non-default Atlas manifest used for the source run must also be selected through `E3_ATLAS_MANIFEST`. See the [catalogue review](DOMAIN_CATALOGUE_REVIEW_20261203.md) and [accession decisions](domain_catalogue_decisions_20261203.tsv).
+For a fresh sibling run with the same source settings, set `E3_BASE_CONFIG` to the source YAML, `E3_RUN_NAME` to an unused name and `E3_NEW_CONFIG` to its matching new YAML path. Set `E3_DOMAIN_CATALOGUE` to the accepted catalogue before calling the launcher's `prepare`, `plan` and `submit` commands. The default catalogue is `data/e3_domain_catalogue.tsv`. The launcher inherits the Atlas manifest from an explicitly selected source YAML. Set `E3_ATLAS_MANIFEST` to choose a different one. See the [catalogue review](DOMAIN_CATALOGUE_REVIEW_20261203.md) and [accession decisions](domain_catalogue_decisions_20261203.tsv).

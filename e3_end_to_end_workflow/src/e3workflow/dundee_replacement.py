@@ -21,14 +21,16 @@ from uuid import uuid4
 import duckdb
 import yaml
 
-from e3workflow.config import WorkflowConfig, load_config
+from e3workflow.config import ExpressionAnalysisConfig, WorkflowConfig, load_config
 from e3workflow.errors import WorkflowError
 from e3workflow.full_release import (
     CONTEXT, DUNDEE_EXPRESSION_MEMORY_MB, DUNDEE_EXPRESSION_RUNTIME_MINUTES,
     DUNDEE_EXPRESSION_THREADS, prepare_full_release,
 )
 from e3workflow.io_utils import read_json, sha256_file, write_tsv
-from e3workflow.parent_reuse import _link_or_copy, _output_inventory, _validate_parent_file
+from e3workflow.parent_reuse import (
+    EXPRESSION_QC, _link_or_copy, _output_inventory, _validate_parent_file, check_expression_qc,
+)
 from e3workflow.production import load_domain_catalogue
 
 LOGGER = logging.getLogger(__name__)
@@ -70,6 +72,16 @@ def snapshot_expression(*, old: WorkflowConfig, data: dict, staged: Path, final:
             source = root / name
             _validate_parent_file(source=source, relative_path=name, inventory=inventory)
             _link_or_copy(source=source, destination=dest / stage / name)
+        policy = data.get("analysis", {}).get("expression", {})
+        expected_policy = ExpressionAnalysisConfig(
+            minimum_expression_value=policy.get(
+                "minimum_expression_value", old.analysis.expression.minimum_expression_value
+            ),
+            broad_positive_fraction=policy.get(
+                "broad_positive_fraction", old.analysis.expression.broad_positive_fraction
+            ),
+        )
+        check_expression_qc(report=dest / stage / EXPRESSION_QC, expected=expected_policy)
         measured = dest / stage / "tables" / (CONTEXT + ".parquet")
         with duckdb.connect() as db:
             found = db.execute(

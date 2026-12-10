@@ -1190,6 +1190,7 @@ def _create_empty_sample_metadata_view(
 
 def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
     """Map candidate protein aliases to Atlas genes and quantify expression breadth."""
+    config.analysis.expression.validate_for_scoring()
     manifest_path = config.resources.expression_manifest
     sqlite_path = config.resources.inherited_sqlite
     if manifest_path is None or sqlite_path is None:

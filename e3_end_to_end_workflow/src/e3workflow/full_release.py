@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import logging
 import os
 from pathlib import Path
@@ -13,7 +14,9 @@ from typing import Sequence
 import duckdb
 import yaml
 
-from e3workflow.config import load_config
+from e3workflow.config import (
+    DEFAULT_MINIMUM_EXPRESSION_VALUE, ExpressionAnalysisConfig, load_config,
+)
 from e3workflow.errors import StageError, WorkflowError
 from e3workflow.io_utils import write_tsv
 from e3workflow.resources import EXPRESSION_RESOURCE_TYPES, read_resource_manifest
@@ -59,6 +62,7 @@ def prepare_full_release(
     catalogue: Path,
     expression_manifest: Path | None = None,
     with_human_review: bool = False,
+    minimum_expression_value: float | None = None,
     expression_threads: int = DUNDEE_EXPRESSION_THREADS,
     expression_memory_mb: int = DUNDEE_EXPRESSION_MEMORY_MB,
     expression_runtime_minutes: int = DUNDEE_EXPRESSION_RUNTIME_MINUTES,
@@ -72,6 +76,8 @@ def prepare_full_release(
         catalogue: Updated E3 domain catalogue including the CULT entry.
         expression_manifest: Optional Atlas manifest with expression and tissue metadata.
         with_human_review: Build both review bundles with this run as their parent.
+        minimum_expression_value: Positive expression cutoff. By default preserve a positive
+            source cutoff or restore the production default for a legacy zero-cutoff source.
         expression_threads: Worker CPU threads for deriving the complete Atlas evidence.
         expression_memory_mb: Worker memory request for Stage 07 in MB.
         expression_runtime_minutes: Stage 07 wall-time limit in minutes.
@@ -85,6 +91,12 @@ def prepare_full_release(
     """
     source, output = source.resolve(strict=True), output.resolve()
     old = load_config(path=source)
+    cutoff = minimum_expression_value
+    if cutoff is None:
+        cutoff = (old.analysis.expression.minimum_expression_value
+                  or DEFAULT_MINIMUM_EXPRESSION_VALUE)
+    policy = replace(old.analysis.expression, minimum_expression_value=cutoff)
+    policy.validate_for_scoring()
     if old.mode != "production" or source.parent != output.parent or source == output:
         raise ValueError("Use a new YAML beside the existing production configuration.")
     if (
@@ -105,6 +117,7 @@ def prepare_full_release(
     if not {"atlas_expression_long", "atlas_sample_metadata_wide"}.issubset(types):
         raise ValueError("The Atlas manifest needs expression matrices and wide sample metadata.")
     data = yaml.safe_load(source.read_text(encoding="utf-8"))
+    data["analysis"].setdefault("expression", {})["minimum_expression_value"] = cutoff
     budget = {
         "threads": expression_threads, "memory_mb": expression_memory_mb,
         "runtime_minutes": expression_runtime_minutes,
@@ -166,7 +179,8 @@ def prepare_full_release(
         os.link(temporary, output)
     finally:
         temporary.unlink(missing_ok=True)
-    LOGGER.info("Prepared Dundee full-release configuration %s", output)
+    LOGGER.info("Prepared %s. Derive Stage 07 using expression >= %s and breadth >= %s.",
+                output, cutoff, policy.broad_positive_fraction)
     return output
 
 
@@ -190,7 +204,8 @@ def relation_inventory(*, connection: duckdb.DuckDBPyConnection) -> dict[str, in
 
 
 def audit_full_release(
-    *, connection: duckdb.DuckDBPyConnection, report: Path, baseline: Path | None = None
+    *, connection: duckdb.DuckDBPyConnection, report: Path, baseline: Path | None = None,
+    expression_policy: ExpressionAnalysisConfig | None = None,
 ) -> None:
     """Audit release completeness, RNA-seq and catalogue application before hand-off.
 
@@ -198,6 +213,7 @@ def audit_full_release(
         connection: New resource, read-only for this audit.
         report: Destination for relation inventory and validation failures.
         baseline: Optional previous database. Previously populated tables must be retained.
+        expression_policy: If supplied, check each exported context against this scoring rule.
 
     Raises:
         StageError: If required evidence or data from the previous release are missing.
@@ -298,6 +314,20 @@ def audit_full_release(
         if missing or extra or not expected:
             failed.append("full group identity coverage")
     if CONTEXT in current:
+        if expression_policy is not None:
+            expression_policy.validate_for_scoring()
+            if "expression_positive" not in columns[CONTEXT]:
+                failed.append("missing expression_positive flag")
+            else:
+                mismatches = connection.execute(
+                    f"SELECT count(*) FROM {CONTEXT} WHERE expression_positive IS DISTINCT FROM "
+                    "(expression_value >= ?)", [expression_policy.minimum_expression_value],
+                ).fetchone()[0]
+                checks.append(dict(relation="expression_context_flag_disagreements",
+                                   rows=mismatches, previous_rows=None,
+                                   status="mismatch" if mismatches else "verified"))
+                if mismatches:
+                    failed.append("expression context flags disagree with the configured cutoff")
         tissues = connection.execute(
             f"SELECT count(*) FROM {CONTEXT} WHERE expression_value IS NOT NULL "
             "AND nullif(trim(organism_part), '') IS NOT NULL AND "
@@ -443,6 +473,7 @@ def main(*, argv: Sequence[str] | None = None) -> int:
         prepare.add_argument(f"--{field}", required=True, type=Path)
     prepare.add_argument("--run-name", required=True)
     prepare.add_argument("--expression-manifest", type=Path)
+    prepare.add_argument("--minimum-expression-value", type=float)
     prepare.add_argument("--with-human-review", action="store_true")
     prepare.add_argument("--expression-threads", type=int, default=DUNDEE_EXPRESSION_THREADS)
     prepare.add_argument("--expression-memory-mb", type=int, default=DUNDEE_EXPRESSION_MEMORY_MB)
@@ -454,6 +485,7 @@ def main(*, argv: Sequence[str] | None = None) -> int:
     audit.add_argument("--baseline-database", type=Path)
     audit.add_argument("--report", required=True, type=Path)
     audit.add_argument("--rank-changes", type=Path)
+    audit.add_argument("--expression-config", type=Path)
     args = parser.parse_args(args=argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
@@ -464,6 +496,7 @@ def main(*, argv: Sequence[str] | None = None) -> int:
                 run_name=args.run_name,
                 catalogue=args.catalogue,
                 expression_manifest=args.expression_manifest,
+                minimum_expression_value=args.minimum_expression_value,
                 with_human_review=args.with_human_review,
                 expression_threads=args.expression_threads,
                 expression_memory_mb=args.expression_memory_mb,
@@ -480,7 +513,9 @@ def main(*, argv: Sequence[str] | None = None) -> int:
                 if args.rank_changes and not args.baseline_database:
                     raise ValueError("A baseline database is required for the rank comparison.")
                 audit_full_release(
-                    connection=conn, report=args.report, baseline=args.baseline_database
+                    connection=conn, report=args.report, baseline=args.baseline_database,
+                    expression_policy=(load_config(path=args.expression_config).analysis.expression
+                                       if args.expression_config else None),
                 )
                 if args.rank_changes:
                     write_rank_changes(

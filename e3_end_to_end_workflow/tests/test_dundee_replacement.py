@@ -12,13 +12,14 @@ import duckdb
 import pytest
 import yaml
 
-from e3workflow.config import load_config
+from e3workflow.config import ExpressionAnalysisConfig, load_config
+from e3workflow.errors import StageError
 from e3workflow.dundee_replacement import (
     CATALOGUE_DIGEST, main, prepare_replacement, snapshot_expression, stop_previous,
     verify_catalogue,
 )
 from e3workflow.io_utils import read_tsv, sha256_file, write_tsv
-from e3workflow.parent_reuse import import_parent_stage
+from e3workflow.parent_reuse import check_expression_qc, import_parent_stage
 from e3workflow.production import (
     DOMAIN_HIT_FIELDS, _downloaded_domain_records, load_domain_catalogue,
 )
@@ -112,6 +113,9 @@ def completed(campaign):
                 db.execute("COPY (SELECT 0.0 AS expression_value, 'leaf' AS organism_part, "
                            "'MAPPED_WITH_TISSUE' AS metadata_status) TO ? (FORMAT PARQUET)",
                            [str(part)])
+        elif name == "qc/expression_validation.tsv":
+            part.write_text("minimum_median_expression_value\tminimum_positive_context_fraction\n"
+                            "0.5\t0.5\n", encoding="utf-8")
         else:
             part.write_text("evidence\ncomplete\n")
         inventory.append({"path": name, "size_bytes": part.stat().st_size,
@@ -188,6 +192,26 @@ def test_unusable_expression_falls_back_to_derivation(completed, tmp_path, defec
     assert new.stage("07_expression").evidence_mode == "derive"
     assert new.stage("07_expression").memory_mb == 256000
     assert new.parent_run_root == old.parent_run_root
+
+
+@pytest.mark.parametrize("values", ["0\t0.5", "0.5\t0.25", "nan\t0.5",
+                                    "bad\t0.5", "", "0.5\t0.5\n0.5\t0.5"])
+def test_reuse_requires_matching_quantification_and_breadth(values, tmp_path):
+    """Reject stale, missing or ambiguous provenance when importing expression counts."""
+    path = tmp_path / "qc.tsv"
+    path.write_text("minimum_median_expression_value\tminimum_positive_context_fraction\n"
+                    + values + "\n")
+    with pytest.raises(StageError):
+        check_expression_qc(report=path, expected=ExpressionAnalysisConfig(0.5, 0.5))
+
+
+def test_replacement_will_derive_on_policy_mismatch(completed, tmp_path):
+    """A perfectly checksummed parent scored at another cutoff must be re-derived."""
+    old, _ = completed
+    data = yaml.safe_load(old.source_path.read_bytes())
+    data["analysis"]["expression"]["minimum_expression_value"] = 1.0
+    assert not snapshot_expression(old=old, data=data, staged=tmp_path, final=tmp_path)
+    assert not (tmp_path / "parent").exists()
 
 
 def test_preparation_rejects_old_catalogue_and_foreign_yaml(campaign):

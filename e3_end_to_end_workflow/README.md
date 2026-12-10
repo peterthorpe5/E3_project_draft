@@ -74,7 +74,11 @@ For an interrupted Dundee All-1972 rebuild, v0.17.2 can unlock the existing run 
 
 ## How to start
 
-Workflow v0.17.3 uses the reviewed 37-entry plant E3 catalogue. To replace the 2 December All-1972 campaign on Dundee, follow the [replacement build instructions](docs/DUNDEE_DOMAINS37.md).
+The 3 December All-1972 release used 37 E3 domain entries and counted zero-TPM
+measurements as positive. Workflow v0.17.4 supports a new sibling run with a positive
+expression cutoff. [Dundee RNA-seq correction](docs/FULL_RELEASE_DUNDEE.md#correct-the-december-rna-seq-cutoff)
+
+Workflow v0.17.3 introduced the 37-entry catalogue. [Historical domain rebuild](docs/DUNDEE_DOMAINS37.md)
 
 For a future complete run, add an enabled `human_plant_extension` section to
 the normal immutable workflow YAML and launch the repository as usual:
