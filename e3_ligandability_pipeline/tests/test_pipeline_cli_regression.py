@@ -5,9 +5,13 @@ from __future__ import annotations
 import json
 import shutil
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+import yaml
 
 from e3ligandability.cli import build_parser, main
 from e3ligandability.config import deep_merge, DEFAULT_CONFIG
@@ -145,6 +149,19 @@ class RegressionTests(unittest.TestCase):
 class PipelineHelperTests(unittest.TestCase):
     """Test orchestration helper functions."""
 
+    def test_preflight_passes_timeout_to_both_tools(self) -> None:
+        """An older effective config inherits the limit for both installed tools."""
+        with tempfile.TemporaryDirectory() as tmp:
+            fpocket, prank = make_fake_tools(root=Path(tmp))
+            config = local_config(fpocket=fpocket, prank=prank)
+            del config["external_tools"]["version_timeout_seconds"]
+            _, _, records = preflight_external_tools(config=config)
+            self.assertEqual([row["timeout_seconds"] for row in records], [120, 120])
+            config["external_tools"]["version_timeout_seconds"] = 11
+            _, _, records = preflight_external_tools(config=config)
+            self.assertEqual([row["timeout_seconds"] for row in records], [11, 11])
+            self.assertEqual([row["attempts"] for row in records], [1, 1])
+
     def test_optional_float_and_input_metadata(self) -> None:
         self.assertIsNone(_optional_float("NA"))
         self.assertEqual(_optional_float("1.2"), 1.2)
@@ -213,6 +230,82 @@ class PipelineHelperTests(unittest.TestCase):
 
 class EndToEndTests(unittest.TestCase):
     """Run the complete pipeline and CLI with synthetic external tools."""
+
+    def test_cli_recovers_from_first_p2rank_version_timeout(self) -> None:
+        """Retry a slow executable, validate its version and publish pocket evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fpocket, _ = make_fake_tools(root=root)
+            launcher = make_executable(
+                path=root / "cold-prank",
+                text=(
+                    "#!/bin/sh\nset -eu\n"
+                    'tool_dir=$(dirname "$0")\n'
+                    'if [ "$1" = "-v" ] && [ ! -f "$tool_dir/attempted" ]; then\n'
+                    '  touch "$tool_dir/attempted"\n'
+                    "  exec sleep 30\n"
+                    "fi\n"
+                    'exec "$tool_dir/prank" "$@"\n'
+                ),
+            )
+            config = local_config(fpocket=fpocket, prank=launcher)
+            config["external_tools"]["version_timeout_seconds"] = 1
+            config_path = root / "config.yaml"
+            config_path.write_text(yaml.safe_dump(data=config), encoding="utf-8")
+            inputs = root / "accession.tsv"
+            inputs.write_text(
+                f"accession\tmodel_path\nTEST\t{FIXTURE_ROOT / 'model.cif'}\n",
+                encoding="utf-8",
+            )
+            output = root / "output"
+            result = subprocess.run(
+                args=[
+                    sys.executable, "-m", "e3ligandability.cli", "run",
+                    "--input", str(inputs), "--config", str(config_path),
+                    "--output-dir", str(output),
+                ],
+                capture_output=True, text=True, check=False, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            manifest_path = output / "provenance" / "run_manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            fpocket_record, p2rank_record = manifest["external_tool_versions"]
+            self.assertEqual(fpocket_record["attempts"], 1)
+            self.assertEqual(p2rank_record["attempts"], 2)
+            self.assertEqual(p2rank_record["version_output"], "P2Rank 2.5.1")
+            self.assertEqual(p2rank_record["timeout_seconds"], 1)
+            self.assertTrue((output / "duckdb" / "e3_ligandability.duckdb").is_file())
+            pockets = output / "tables" / "tsv" / "joined_pockets.tsv"
+            self.assertIn("TEST", pockets.read_text(encoding="utf-8").splitlines()[1])
+
+    def test_inspect_tools_fails_after_two_real_timeouts(self) -> None:
+        """A permanently stalled launcher fails the compute-node preflight."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fpocket, _ = make_fake_tools(root=root)
+            launcher = make_executable(
+                path=root / "hung-prank",
+                text='#!/bin/sh\necho "$1" >> "$0.calls"\nexec sleep 30\n',
+            )
+            config = local_config(fpocket=fpocket, prank=launcher)
+            config["external_tools"]["version_timeout_seconds"] = 1
+            config_path = root / "config.yaml"
+            config_path.write_text(yaml.safe_dump(data=config), encoding="utf-8")
+            report = root / "tool_versions.json"
+            result = subprocess.run(
+                args=[
+                    sys.executable, "-m", "e3ligandability.cli", "inspect-tools",
+                    "--config", str(config_path), "--output", str(report),
+                ],
+                capture_output=True, text=True, check=False, timeout=60,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("timed out twice", result.stderr)
+            self.assertIn("hung-prank -v", result.stderr)
+            calls = root / "hung-prank.calls"
+            arguments = calls.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(arguments, ["-v", "-v"])
+            self.assertFalse(report.exists())
 
     def test_process_accession_and_run_pipeline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

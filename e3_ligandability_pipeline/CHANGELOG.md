@@ -4,6 +4,14 @@ This changelog consolidates the package's historical release notes. Entries are 
 
 <!-- generated-by: consolidate_release_notes.py -->
 
+## v0.1.3
+
+- Give FPocket and P2Rank version checks a configurable 120-second deadline
+  per attempt. Retry a timeout once and terminate the probe's process group
+  on cluster workers before retrying.
+- Record each tool's attempt count and deadline with its version output.
+  A failed version check stops the run before pocket prediction.
+
 ## v0.1.2
 
 - Require exact-accession F1 API models by default, using a complete filename match and

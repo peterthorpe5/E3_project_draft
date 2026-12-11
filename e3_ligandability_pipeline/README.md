@@ -1,6 +1,12 @@
 # E3 Ligandability Pipeline
 
-Version 0.1.2
+Version 0.1.3
+
+FPocket and P2Rank each have 120 seconds to report their version. Set
+`external_tools.version_timeout_seconds` to a positive whole number to
+change this per-attempt limit. A timed-out version command is retried once.
+The run manifest records the attempts, the time limit and the tool output.
+The separate `command_timeout_seconds` setting controls pocket prediction.
 
 Automatic API model selection now requires both an exact requested/returned UniProt accession
 match and an exact `AF-<accession>-F1-model_vN.cif` filename. An unavailable acceptable model is
@@ -268,7 +274,7 @@ Version 0.1.1 includes:
 
 - 83 passing automated tests;
 - 97% branch-aware source coverage;
-- named test traceability for all 107 production functions;
+- named test traceability for every production function;
 - full and reduced FPocket-style synthetic mmCIF fixtures;
 - malformed reduced-pocket mmCIF rejection tests;
 - fake-executable FPocket/P2Rank command tests;

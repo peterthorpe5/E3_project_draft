@@ -9,6 +9,9 @@ from typing import Any
 import yaml
 
 
+DEFAULT_VERSION_TIMEOUT_SECONDS = 120
+
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "project": {
         "name": "ARIA plant E3 ligandability",
@@ -40,6 +43,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "fpocket_version_arguments": ["--version"],
         "required_p2rank_version_prefix": "2.5.1",
         "required_fpocket_version_prefix": "",
+        "version_timeout_seconds": DEFAULT_VERSION_TIMEOUT_SECONDS,
         "command_timeout_seconds": 7200,
     },
     "quality": {
@@ -346,6 +350,12 @@ def validate_config(config: dict[str, Any]) -> None:
     _require_boolean(
         config["external_tools"].get("p2rank_keep_fpocket_output"),
         "external_tools.p2rank_keep_fpocket_output",
+    )
+    _require_positive_integer(
+        config["external_tools"].get(
+            "version_timeout_seconds", DEFAULT_VERSION_TIMEOUT_SECONDS
+        ),
+        "external_tools.version_timeout_seconds",
     )
     _require_positive_number(
         config["external_tools"].get("command_timeout_seconds"),

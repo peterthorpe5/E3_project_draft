@@ -5,10 +5,14 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from e3ligandability import __version__
 from e3ligandability.models import AccessionResult
 from e3ligandability.outputs import (
     build_duckdb_from_parquet,
@@ -35,6 +39,7 @@ from e3ligandability.qc import (
 )
 from e3ligandability.tools import (
     ExternalToolError,
+    _run_version_probe,
     capture_tool_version,
     check_required_version,
     resolve_executable,
@@ -57,6 +62,79 @@ def make_executable(path: Path, text: str) -> Path:
 
 class ToolTests(unittest.TestCase):
     """Test external executable resolution and command logging."""
+
+    def test_version_probe_reports_both_streams_and_exit_code(self) -> None:
+        """A fast probe preserves stdout, stderr and non-zero status."""
+        result = _run_version_probe(
+            command=["sh", "-c", "printf out; printf err >&2; exit 3"],
+            timeout_seconds=5,
+        )
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr), (3, "out", "err")
+        )
+
+    @unittest.skipUnless(os.name == "posix", "Requires POSIX process groups.")
+    def test_timed_out_probe_terminates_launcher_children(self) -> None:
+        """A child of a timed-out launcher cannot later write its result."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            command = [
+                "sh", "-c",
+                'touch "$1/started"; (sleep 2; touch "$1/orphan") & wait',
+                "launcher", str(root),
+            ]
+            with self.assertRaises(subprocess.TimeoutExpired):
+                _run_version_probe(command=command, timeout_seconds=1)
+            self.assertTrue((root / "started").exists())
+            time.sleep(1.3)
+            self.assertFalse((root / "orphan").exists())
+
+    def test_capture_version_repeated_timeout_fails_after_two_probes(self) -> None:
+        """Persistent timeout identifies the command and logs a single retry."""
+        with mock.patch(
+            "e3ligandability.tools._run_version_probe",
+            side_effect=subprocess.TimeoutExpired(cmd=["prank", "-v"], timeout=15),
+        ) as run, self.assertLogs("e3ligandability.tools", level="WARNING") as logs:
+            with self.assertRaisesRegex(ExternalToolError, r"twice.*15 s.*prank -v"):
+                capture_tool_version(
+                    executable=Path("prank"),
+                    version_arguments=["-v"],
+                    timeout_seconds=15,
+                )
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(len(logs.output), 1)
+
+    def test_capture_version_invalid_timeouts_are_rejected(self) -> None:
+        """Direct API calls reject unbounded, empty and negative time limits."""
+        for value in (True, None, "5", -1, 0, float("inf"), float("nan")):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(ValueError, "timeout"),
+            ):
+                capture_tool_version(
+                    executable=Path("unopened-tool"), timeout_seconds=value
+                )
+
+    def test_wrong_version_or_nonzero_exit_is_not_retried(self) -> None:
+        """Only a timeout can trigger a second probe."""
+        for status in (0, 17):
+            with self.subTest(status=status), mock.patch(
+                "e3ligandability.tools._run_version_probe",
+                return_value=subprocess.CompletedProcess(
+                    args=["prank", "-v"], returncode=status, stdout="2.4.0", stderr=""
+                ),
+            ) as run:
+                record = capture_tool_version(
+                    executable=Path("prank"), version_arguments=["-v"]
+                )
+                with self.assertRaises(ExternalToolError):
+                    check_required_version(
+                        version_record=record,
+                        required_prefix="2.5.1",
+                        tool_name="P2Rank",
+                    )
+                self.assertEqual(record["attempts"], 1)
+                run.assert_called_once()
 
     def test_resolve_capture_and_version_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -281,7 +359,7 @@ class ProvenanceTests(unittest.TestCase):
             write_run_manifest(output, manifest)
             self.assertEqual(
                 json.loads(output.read_text())["resource_version"],
-                "0.1.2",
+                __version__,
             )
 
 

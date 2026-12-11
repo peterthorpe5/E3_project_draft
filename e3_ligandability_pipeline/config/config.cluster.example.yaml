@@ -27,6 +27,7 @@ external_tools:
   fpocket_version_arguments: ["-h"]
   required_p2rank_version_prefix: "2.5.1"
   required_fpocket_version_prefix: ""
+  version_timeout_seconds: 120
   command_timeout_seconds: 7200
 
 quality:

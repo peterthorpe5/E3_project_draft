@@ -14,6 +14,7 @@ from .alphafold import (
     query_prediction_metadata,
     select_prediction,
 )
+from .config import DEFAULT_VERSION_TIMEOUT_SECONDS
 from .io_utils import ensure_directory
 from .mapping import (
     compute_pocket_quality,
@@ -180,17 +181,22 @@ def preflight_external_tools(
     p2rank = resolve_executable(
         str(config["external_tools"]["p2rank_executable"])
     )
+    timeout = config["external_tools"].get(
+        "version_timeout_seconds", DEFAULT_VERSION_TIMEOUT_SECONDS
+    )
     fpocket_version = capture_tool_version(
-        fpocket,
+        executable=fpocket,
         version_arguments=list(
             config["external_tools"]["fpocket_version_arguments"]
         ),
+        timeout_seconds=timeout,
     )
     p2rank_version = capture_tool_version(
-        p2rank,
+        executable=p2rank,
         version_arguments=list(
             config["external_tools"]["p2rank_version_arguments"]
         ),
+        timeout_seconds=timeout,
     )
     check_required_version(
         fpocket_version,

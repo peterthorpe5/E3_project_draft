@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Sequence
 
+from .config import DEFAULT_VERSION_TIMEOUT_SECONDS
 from .io_utils import atomic_write_text
 
 
@@ -50,31 +54,94 @@ def resolve_executable(executable: str) -> Path:
     return Path(located).resolve()
 
 
+def _run_version_probe(
+    *, command: Sequence[str], timeout_seconds: float
+) -> subprocess.CompletedProcess[str]:
+    """Run a version probe and reap its launcher on timeout or interruption.
+
+    Args:
+        command: Executable and version arguments.
+        timeout_seconds: Maximum time for this attempt, in seconds.
+
+    Returns:
+        Exit status and both captured output streams.
+
+    Raises:
+        subprocess.TimeoutExpired: If the version probe exceeds its deadline.
+        OSError: If the executable cannot start.
+    """
+    posix = os.name == "posix"
+    with subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=posix,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout_seconds)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            # A launcher can leave a JVM holding its output pipes on the worker.
+            if posix:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+            raise
+        return subprocess.CompletedProcess(
+            args=command, returncode=process.returncode, stdout=stdout, stderr=stderr
+        )
+
+
 def capture_tool_version(
     executable: Path,
     version_arguments: Sequence[str] | None = None,
-    timeout_seconds: float = 30.0,
+    timeout_seconds: float = DEFAULT_VERSION_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
-    """Capture version output without assuming stdout versus stderr.
+    """Capture version output, retrying a timed-out launch once.
 
     Args:
         executable: Resolved executable path.
         version_arguments: Arguments used to request version information.
-        timeout_seconds: Command timeout.
+        timeout_seconds: Positive, finite time limit per attempt, in seconds.
 
     Returns:
-        Version command provenance record.
+        Version command provenance, including the number of attempts.
+
+    Raises:
+        ValueError: If the timeout is invalid.
+        ExternalToolError: If both attempts time out.
     """
 
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not math.isfinite(timeout_seconds)
+        or timeout_seconds <= 0
+    ):
+        raise ValueError(
+            "Version timeout must be a positive, finite number of seconds."
+        )
     arguments = list(version_arguments or ["--version"])
     command = [str(executable), *arguments]
-    completed = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        timeout=timeout_seconds,
-        check=False,
-    )
+    display_command = shlex.join(command)
+    for attempt in (1, 2):
+        try:
+            completed = _run_version_probe(
+                command=command, timeout_seconds=timeout_seconds
+            )
+            break
+        except subprocess.TimeoutExpired as error:
+            if attempt == 2:
+                raise ExternalToolError(
+                    f"Version check timed out twice ({timeout_seconds:g} s per "
+                    f"attempt): {display_command}. Check the tool on a worker node "
+                    "and the setting external_tools.version_timeout_seconds."
+                ) from error
+            _LOGGER.warning(
+                "Version check timed out after %g s. Retrying once: %s",
+                timeout_seconds, display_command,
+            )
     combined = "\n".join(
         part.strip()
         for part in (completed.stdout, completed.stderr)
@@ -82,9 +149,11 @@ def capture_tool_version(
     )
     return {
         "executable": str(executable),
-        "command": shlex.join(command),
+        "command": display_command,
         "return_code": completed.returncode,
         "version_output": combined,
+        "attempts": attempt,
+        "timeout_seconds": timeout_seconds,
     }
 
 

@@ -74,6 +74,29 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_config(path)
 
+    def test_version_timeout_defaults_and_overrides(self) -> None:
+        """Existing cluster YAML inherits the limit and invalid overrides fail."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.yaml"
+            path.write_text("external_tools: {}\n", encoding="utf-8")
+            self.assertEqual(
+                load_config(path=path)["external_tools"]["version_timeout_seconds"], 120
+            )
+            path.write_text(
+                "external_tools:\n  version_timeout_seconds: 190\n", encoding="utf-8"
+            )
+            self.assertEqual(
+                load_config(path=path)["external_tools"]["version_timeout_seconds"], 190
+            )
+        for invalid in (True, 0, -2, 0.5, "120", None, float("inf"), float("nan")):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(
+                ValueError, "external_tools.version_timeout_seconds"
+            ):
+                validate_config(config=deep_merge(
+                    base=DEFAULT_CONFIG,
+                    override={"external_tools": {"version_timeout_seconds": invalid}},
+                ))
+
     def test_numeric_validators(self) -> None:
         self.assertEqual(_require_positive_number(2, "x"), 2.0)
         self.assertEqual(_require_fraction(0.5, "x"), 0.5)
