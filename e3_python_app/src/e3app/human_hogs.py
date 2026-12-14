@@ -289,8 +289,8 @@ def _ranking_cte(*, connection: object, ranking_relation: str | None) -> str:
         _aggregate_text(expression=seeds, alias="matched_e3_seeds"),
         _aggregate_text(expression=seed_names, alias="seed_protein_names"),
         f"max({score}) AS final_score",
-        f"bool_or(coalesce({prestructure}, FALSE)) AS prestructure_pass",
-        f"bool_or(coalesce({final}, FALSE)) AS final_pass",
+        f"bool_or({prestructure}) AS prestructure_pass",
+        f"bool_or({final}) AS final_pass",
     )
     return (
         "ranked AS (SELECT CAST(primary_group_id AS VARCHAR) AS hog_id, "
@@ -350,7 +350,7 @@ def _sequence_cte(*, connection: object) -> str:
         f"{_aggregate_text(expression=candidates, alias='candidate_accessions')}, "
         f"{_aggregate_text(expression=internal_id, alias='internal_ids')}, "
         f"{_aggregate_text(expression=source_fasta, alias='source_fastas')}, "
-        f"bool_or(coalesce({input_candidate}, FALSE)) AS is_input_candidate, "
+        f"bool_or({input_candidate}) AS is_input_candidate, "
         f"max({length}) AS sequence_length, "
         f"max({sequence_sha}) AS sequence_sha256, "
         f"max({protein_sequence}) AS protein_sequence "

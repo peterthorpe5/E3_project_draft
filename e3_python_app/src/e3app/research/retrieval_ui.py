@@ -53,6 +53,10 @@ def render_sequence_retrieval(
         selected = st.selectbox(
             "Protein accession to retrieve", options=list(candidates), format_func=labels.get,
             key=f"{key}_sequence_member",
+            help=(
+                "Check the UniProt accession before requesting its full model from AlphaFold "
+                "Database."
+            ),
         )
         provider, accession = candidates[selected]
         st.caption(f"{provider} lookup · {accession}")
@@ -107,6 +111,7 @@ def render_alphafold_retrieval(
         accession = next(iter(labels)) if single else st.selectbox(
             "Protein model to retrieve", options=list(labels), format_func=labels.get,
             key=f"{key}_alphafold_member",
+            help="Select the member whose full coordinates and confidence you want to retrieve.",
         )
         fingerprint = (scope, group_id, accession)
         stored = st.session_state.get(state_key)

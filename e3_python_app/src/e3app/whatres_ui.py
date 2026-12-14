@@ -176,6 +176,10 @@ def render_whatres(
                 index = st.selectbox(
                     label="Model to score", options=list(range(len(models))),
                     format_func=lambda index: models[index].label, key=f"{key}_whatres_model",
+                    help=(
+                        "Choose which original model to assess. Whole-model scores use the "
+                        "untrimmed coordinates."
+                    ),
                 )
                 selected = models[index]
             target = selected

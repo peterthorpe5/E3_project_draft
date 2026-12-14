@@ -112,6 +112,7 @@ from e3app.navigation import (
     navigation_stage_labels,
     validate_navigation,
 )
+from e3app.page_guide import TASKS, render_finder, render_shortcuts
 from e3app.pocket_review import (
     PocketReviewBundle,
     add_terminal_trimming_controls,
@@ -303,13 +304,130 @@ div[data-testid="stTabs"] div[role="tabpanel"] h4 {
 div[data-testid="stTabs"] button[role="tab"][aria-selected="true"],
 div[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"],
 div[data-testid="stTabs"] button[data-testid="stTab"][aria-selected="true"] {
-    border-bottom-color: #ff4b4b;
+    border-bottom-color: #168879;
 }
 div[data-testid="stTabs"] div[data-baseweb="tab-highlight"],
 div[data-testid="stTabs"] button[aria-label*="scroll" i],
 div[data-testid="stTabs"] [data-testid="stTabsScrollLeft"],
 div[data-testid="stTabs"] [data-testid="stTabsScrollRight"] {
     display: none;
+}
+[data-testid="stMainBlockContainer"] {
+    padding-top: 3.75rem;
+    padding-inline: clamp(1.1rem, 4vw, 5rem);
+}
+.st-key-e3_header h1 {
+    text-wrap: balance;
+    border-left: .28rem solid #168879;
+    padding-left: .9rem;
+    font-size: clamp(1.4rem, 2.1vw, 2.05rem);
+    line-height: 1.18;
+    max-width: 36ch;
+    padding-block: 0.28rem 0.36rem;
+    letter-spacing: -0.025em;
+}
+.st-key-e3_header, .st-key-e3_pages {
+    padding-bottom: .85rem;
+    border-bottom: 1px solid rgba(114, 139, 147, .26);
+}
+.st-key-e3_sections [role="radiogroup"], .st-key-e3_pages [role="radiogroup"] {
+    gap: .38rem;
+}
+.st-key-e3_sections [role="radiogroup"] label, .st-key-e3_pages [role="radiogroup"] label {
+    margin: 0;
+    padding: .42rem .78rem;
+    border: 1px solid rgba(114, 139, 147, .4);
+    border-radius: .55rem;
+    align-items: center;
+    background: rgba(128, 154, 155, .065);
+    min-height: 2.38rem;
+    max-width: 100%;
+    cursor: pointer;
+}
+.st-key-e3_sections [role="radiogroup"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+}
+.st-key-e3_sections [role="radiogroup"] label {
+    width: 100% !important;
+    padding: .55rem .6rem;
+    border-color: transparent;
+    background: transparent;
+}
+.st-key-e3_sections [role="radiogroup"] label p, .st-key-e3_pages [role="radiogroup"] label p {
+    font-size: .92rem;
+    line-height: 1.3;
+}
+@supports selector(label:has(input:checked)) {
+    :is(.st-key-e3_sections, .st-key-e3_pages) label > span:has(input) + div > div:first-child,
+    :is(.st-key-e3_sections, .st-key-e3_pages) label > div:first-child:has(input),
+    :is(.st-key-e3_sections, .st-key-e3_pages) label:has(> input) > div:first-child {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+    }
+    :is(.st-key-e3_sections, .st-key-e3_pages) [role="radiogroup"] label:has(input:checked) {
+        border-color: #12665f;
+        background: #12665f;
+        color: white;
+    }
+    :is(.st-key-e3_sections, .st-key-e3_pages) label:has(input:checked) p {
+        font-weight: 650;
+        color: white;
+    }
+}
+:is(.st-key-e3_sections, .st-key-e3_pages) [role="radiogroup"] label:hover {
+    border-color: #168879;
+}
+:is(.st-key-e3_sections, .st-key-e3_pages) [role="radiogroup"] label:focus-within {
+    outline: 2px solid #278bbb;
+    outline-offset: 2px;
+}
+.st-key-e3_start {
+    background: rgba(41, 158, 137, .055);
+}
+.st-key-e3_start button {
+    min-height: 3.15rem;
+    justify-content: flex-start;
+    border-color: color-mix(in srgb, #168879 38%, transparent);
+}
+.st-key-e3_start button [data-testid="stIconMaterial"] {color: #168879;}
+.st-key-e3_start button:hover {
+    color: inherit;
+    background: rgba(41, 158, 137, .13);
+    border-color: #168879;
+}
+[data-testid="stForm"] button[kind="primaryFormSubmit"] {
+    color: white;
+    background-color: #12665f;
+    border-color: #12665f;
+}
+[data-testid="stMain"] [data-testid="stDownloadButton"] button {
+    border-color: color-mix(in srgb, #168879 45%, transparent);
+}
+[data-testid="stMain"] [data-testid="stWidgetLabel"] p {
+    font-weight: 600;
+}
+[data-testid="stMain"] [data-testid="stForm"] [role="radiogroup"] label {
+    padding: .32rem .6rem;
+    min-height: 2.4rem;
+    border: 1px solid rgba(114, 139, 147, .38);
+    border-radius: .55rem;
+}
+[data-testid="stMain"] [data-testid="stForm"] label:has(input[type="radio"]:checked) {
+    background: rgba(41, 158, 137, .085);
+    border-color: #168879;
+}
+@media (max-width: 700px) {
+    .st-key-e3_pages [role="radiogroup"] label {padding: .4rem .56rem;}
+    .st-key-e3_sections [role="radiogroup"] label {min-height: 2.75rem;}
+}
+@media (forced-colors: active) {
+    :is(.st-key-e3_sections, .st-key-e3_pages) label:has(input:checked) {
+        outline: 3px solid Highlight;
+        text-decoration: underline;
+    }
 }
 </style>
 """
@@ -379,11 +497,13 @@ def _protein_imager_source_choice(
         "Prepare Protein Imager data for",
         options=("One protein", "HOG members") if has_hogs else ("One protein",),
         horizontal=True, key=f"{key_prefix}_input_mode",
+        help="Prepare a single model or choose several proteins from a recorded group.",
     )
     if mode == "One protein":
         entered = st.text_input(
             "UniProt accession for Protein Imager", key=f"{key_prefix}_accession",
             placeholder="For example Q9SA03; use the accession from the result table",
+            help="Enter the UniProt accession used by AlphaFold Database for the protein.",
         )
         accession = normalise_uniprot_accession(value=entered)
         if entered and accession is None:
@@ -410,6 +530,7 @@ def _protein_imager_source_choice(
     group_id = st.selectbox(
         "HOG for Protein Imager", options=list(choices), format_func=choices.__getitem__,
         key=f"{key_prefix}_hog",
+        help="Choose a HOG to list the models available for preparation.",
     )
     if cache.get("hog_id") != group_id:
         cache["members"] = collect_external_hog_members(connection=connection, hog_id=str(group_id))
@@ -484,6 +605,7 @@ def _render_protein_imager_link(
     selected = st.multiselect(
         "Proteins to prepare for Protein Imager", options=list(labels), default=list(labels),
         format_func=labels.__getitem__, key=f"{key_prefix}_members_{group_id}",
+        help="Select the group members to include when preparing files for Protein Imager.",
     )
     if not labels:
         st.caption("Select a canonical UniProt accession; local identifiers are not guessed.")
@@ -574,6 +696,7 @@ def _render_protein_imager_link(
             chosen = st.selectbox(
                 "Structure file to download", options=list(files),
                 key=f"{key_prefix}_download_model",
+                help="Choose the prepared coordinate file to save for use in another viewer.",
             )
             model = files[chosen]
             st.download_button(
@@ -617,6 +740,7 @@ def _render_protein_imager_link(
             chosen_pocket = st.selectbox(
                 "Pocket inspection file to download", options=list(pocket_files),
                 key=f"{key_prefix}_download_pocket",
+                help="Choose a prepared file for closer inspection of a predicted binding site.",
             )
             file = pocket_files[chosen_pocket]
             st.download_button(
@@ -655,6 +779,7 @@ def _render_external_hog_pair(*, members: pd.DataFrame, selected_hog: str) -> No
     first = st.selectbox(
         "First protein for external tools", options=list(labels),
         format_func=labels.__getitem__, key="external_links_first_member",
+        help="Choose the query protein whose identifiers populate the external links.",
     )
     by_key = members.set_index("member_key", drop=False)
     first_row = by_key.loc[first]
@@ -666,6 +791,7 @@ def _render_external_hog_pair(*, members: pd.DataFrame, selected_hog: str) -> No
     second = st.selectbox(
         "Second protein for pairwise tools", options=[key for key in labels if key != first],
         format_func=labels.__getitem__, key="external_links_second_member",
+        help="Choose the comparison partner for tools that accept two proteins.",
     )
     second_row = by_key.loc[second]
     st.code(f"{second_row['identifier']} | {second_row['member_species']}")
@@ -826,6 +952,10 @@ def _render_section(
         "Result table",
         relations,
         key=f"{section}_relation",
+        help=(
+            "Each table records a different level of evidence. Check the row description before "
+            "filtering."
+        ),
     )
     columns = relation_columns(connection, relation)
     selected = st.multiselect(
@@ -841,6 +971,7 @@ def _render_section(
         max_value=config.max_rows,
         value=min(100, config.max_rows),
         key=f"{section}_rows",
+        help="Limit the preview and its table downloads. Complete exports have their own controls.",
     )
     if not selected:
         st.warning("Select at least one column.")
@@ -951,12 +1082,14 @@ def _render_orthofinder_explorer(
             "Log-transform group-size axis",
             value=False,
             key="orthology_log_group_size_axis",
+            help="Use a log scale to separate small groups when a few groups have many members.",
         )
     with log_y:
         use_log_group_count = st.checkbox(
             "Log-transform group-count axis",
             value=False,
             key="orthology_log_group_count_axis",
+            help="Use a log scale to make rare and frequent group sizes visible together.",
         )
     figure = px.bar(
         distribution,
@@ -1001,6 +1134,7 @@ def _render_orthofinder_explorer(
             "Must contain every selected species",
             species_values,
             key="orthology_required_species",
+            help="Retain groups with at least one member from each of the selected species.",
         )
         breadth = st.selectbox(
             "Species breadth",
@@ -1012,6 +1146,7 @@ def _render_orthofinder_explorer(
                 "all_species": "Every input species",
             }[value],
             key="orthology_breadth",
+            help="Filter by the count of distinct species represented in a group.",
         )
     try:
         taxonomy_authority = load_taxonomy_authority(
@@ -1047,11 +1182,16 @@ def _render_orthofinder_explorer(
             options=list(taxon_labels),
             format_func=taxon_labels.__getitem__,
             key="orthology_taxa",
+            help="Keep groups matching any chosen taxon. Leave empty to include all taxa.",
         )
         seeded_only = st.checkbox(
             "Only groups linked to inherited E3 seed evidence",
             value=False,
             key="orthology_seeded_only",
+            help=(
+                "Keep groups with a recorded link to E3 seeds. Membership alone does not "
+                "establish activity."
+            ),
         )
         maximum_rows = st.number_input(
             "Maximum groups to display",
@@ -1059,6 +1199,7 @@ def _render_orthofinder_explorer(
             max_value=min(100_000, max(config.max_rows, 1)),
             value=min(1000, config.max_rows),
             key="orthology_maximum_rows",
+            help="Bound the number of matching groups shown in this view.",
         )
     role_species = represented_taxonomy[
         represented_taxonomy["role"].astype(str).isin(taxonomy_roles)
@@ -1109,12 +1250,20 @@ def _render_orthofinder_explorer(
                 exact_options,
                 format_func=taxon_choice_labels.__getitem__,
                 key="orthology_required_exact_taxon_ids",
+                help=(
+                    "Require the exact selected taxon IDs. Use clades to include their "
+                    "descendants."
+                ),
             )
             include_clade_taxon_ids = st.multiselect(
                 "Include clades (outside members allowed)",
                 clade_options,
                 format_func=taxon_choice_labels.__getitem__,
                 key="orthology_include_clade_taxon_ids",
+                help=(
+                    "Require the selected clade coverage while allowing members outside those "
+                    "clades."
+                ),
             )
         with taxonomy_two:
             only_clade_taxon_ids = st.multiselect(
@@ -1122,12 +1271,17 @@ def _render_orthofinder_explorer(
                 clade_options,
                 format_func=taxon_choice_labels.__getitem__,
                 key="orthology_only_clade_taxon_ids",
+                help="Restrict membership to the chosen clades and their descendants.",
             )
             excluded_exact_taxon_ids = st.multiselect(
                 "Exclude exact taxon IDs",
                 exact_options,
                 format_func=taxon_choice_labels.__getitem__,
                 key="orthology_excluded_exact_taxon_ids",
+                help=(
+                    "Remove groups containing the selected taxon IDs. Descendants have separate "
+                    "IDs."
+                ),
             )
         with taxonomy_three:
             excluded_clade_taxon_ids = st.multiselect(
@@ -1135,6 +1289,7 @@ def _render_orthofinder_explorer(
                 clade_options,
                 format_func=taxon_choice_labels.__getitem__,
                 key="orthology_excluded_clade_taxon_ids",
+                help="Remove groups containing a selected clade or any of its descendants.",
             )
             st.info(
                 "Example: include Poaceae (4479), exclude exact potato (4113)."
@@ -1179,6 +1334,7 @@ def _render_orthofinder_explorer(
         composition_group = st.selectbox(
             "Group for species composition", options=groups["group_id"].tolist(), index=None,
             key="orthology_composition_group",
+            help="Inspect how this group’s recorded members are distributed across species.",
         )
         if composition_group:
             profile = quick_group_profile(
@@ -1273,6 +1429,7 @@ def _render_deepclust_onekp_explorer(
             "Log-transform neighbourhood-count axis",
             value=False,
             key="deepclust_log_neighbourhood_count_axis",
+            help="Use a log scale when neighbourhood counts differ by orders of magnitude.",
         )
     plotted_distribution = distribution
     if use_log_onekp_species:
@@ -1330,11 +1487,16 @@ def _render_deepclust_onekp_explorer(
             ),
             horizontal=True,
             key="deepclust_seed_match_mode",
+            help=(
+                "Choose whether a matching neighbourhood must contain any or all of the entered "
+                "seeds."
+            ),
         )
         cluster_query = st.text_input(
             "DeepClust representative contains",
             value="",
             key="deepclust_cluster_query",
+            help="Find a neighbourhood using part of its representative protein identifier.",
         )
     with second:
         onekp_mode = st.selectbox(
@@ -1346,6 +1508,7 @@ def _render_deepclust_onekp_explorer(
                 "strict": "At least one strict 1KP member",
             }[value],
             key="deepclust_onekp_mode",
+            help="Filter by recorded One Thousand Plant Transcriptomes (1KP) coverage.",
         )
         minimum_species = st.number_input(
             "Minimum strict parsed 1KP species",
@@ -1354,6 +1517,10 @@ def _render_deepclust_onekp_explorer(
             value=0,
             step=1,
             key="deepclust_minimum_onekp_species",
+            help=(
+                "Require this many distinct 1KP species recognised by the strict identifier "
+                "parser."
+            ),
         )
         maximum_rows = st.number_input(
             "Maximum neighbourhoods to display",
@@ -1362,6 +1529,7 @@ def _render_deepclust_onekp_explorer(
             value=min(1000, max(config.max_rows, 1)),
             step=100,
             key="deepclust_maximum_rows",
+            help="Limit the number of matching neighbourhoods shown in this view.",
         )
     try:
         summary = collect_deepclust_summary(
@@ -1511,11 +1679,13 @@ def _render_terminal_conservation(
             minimum_members = int(st.number_input(
                 "Minimum plant members", min_value=1, max_value=1_000_000,
                 value=2, step=1, key="terminal_minimum_members",
+                help="Count individual plant proteins. Several may belong to the same species.",
             ))
         with controls[3]:
             minimum_species = int(st.number_input(
                 "Minimum plant species", min_value=1, max_value=max(len(plant_species), 1),
                 value=min(2, len(plant_species)), step=1, key="terminal_minimum_species",
+                help="Count distinct plant species represented by the group.",
             ))
         with controls[4]:
             arabidopsis_selected = bool(
@@ -1567,11 +1737,16 @@ def _render_terminal_conservation(
                     selected_taxa[field] = st.multiselect(
                         label, options=options, format_func=taxon_labels.__getitem__,
                         key=f"terminal_{field}",
+                        help=(
+                            "Exact IDs refer to individual taxa. Clade filters also consider "
+                            "descendants."
+                        ),
                     )
         row_limit = int(st.number_input(
             "Maximum qualifying groups to return", min_value=1, max_value=maximum_rows,
             value=min(1_000, maximum_rows), step=min(100, maximum_rows),
             key="terminal_result_limit",
+            help="Limit the returned group list after applying the conservation filters.",
         ))
         st.form_submit_button("Apply C-terminal conservation screen")
     require_arabidopsis = bool(require_arabidopsis and arabidopsis_selected)
@@ -1829,11 +2004,13 @@ def _render_terminal_member_review(
         match_filter = st.selectbox(
             "Member sequence state", options=list(MEMBER_FILTER_LABELS),
             format_func=MEMBER_FILTER_LABELS.__getitem__, key="terminal_member_match_filter",
+            help="Compare sequence availability for individual members of the selected group.",
         )
     with preview_controls[1]:
         role_filter = st.selectbox(
             "Member comparison", options=list(ROLE_FILTER_LABELS),
             format_func=ROLE_FILTER_LABELS.__getitem__, key="terminal_member_role_filter",
+            help="Filter the member table by its recorded terminal comparison result.",
         )
     with preview_controls[2]:
         labels = terminal_species_labels(species_taxonomy=species_taxonomy)
@@ -1841,6 +2018,7 @@ def _render_terminal_member_review(
             "Member species", options=sorted(set(members["species"].astype(str))),
             format_func=lambda value: labels.get(value, f"Unresolved · source: {value}"),
             key=f"terminal_member_species_{selected_group}",
+            help="Inspect members from the selected species within this group.",
         )
     filtered = filter_terminal_members(
         members=members, match_filter=match_filter, role_filter=role_filter,
@@ -1957,6 +2135,7 @@ def _render_seed_catalogue(*, connection: object, config: AppConfig) -> None:
             height=100,
             key="seed_catalogue_filter",
             placeholder="One or several terms separated by new lines, commas or tabs",
+            help="Search the seed catalogue using a protein ID, name or annotation fragment.",
         )
     try:
         catalogue = collect_seed_catalogue(
@@ -2096,9 +2275,9 @@ def _render_prestructure_ranked_hogs(
                 step=50,
                 key="prestructure_hog_top_n",
                 help=(
-                    "Choose the immutable top 200 production cohort by default, "
-                    "or export an exploratory review queue up to the top 1,000. "
-                    "Rows beyond 200 are not presented as structurally assessed."
+                    "Choose how many HOGs to review in pre-structure rank order. "
+                    "The default is 200, subject to the preview limit. Check the group "
+                    "dossier separately to see which structures were assessed."
                 ),
             )
         )
@@ -2256,6 +2435,10 @@ def _render_human_hog_explorer(
                 value=10_000,
                 step=1_000,
                 key=f"{stem}_maximum_rows",
+                help=(
+                    "Set the export limit for each table separately. Check the reported counts "
+                    "for truncation."
+                ),
             )
         )
     with controls[1]:
@@ -2264,6 +2447,7 @@ def _render_human_hog_explorer(
             value="",
             key=f"{stem}_filter",
             placeholder="N0.HOG…, UniProt accession, entry, seed or name",
+            help="Narrow the groups already loaded by HOG or protein identifier.",
         )
     try:
         summary = collect_human_hog_summary(
@@ -2339,6 +2523,7 @@ def _render_human_hog_explorer(
             "HOG for species composition", options=summary["hog_id"].tolist(),
             index=None, key=f"{stem}_species_group",
             placeholder="Choose a HOG to count its full membership",
+            help="Choose one group to see how many recorded members each species contributes.",
         )
         if chosen_group:
             try:
@@ -2430,6 +2615,7 @@ def _render_seed_group_explorer(
             seeds,
             key="seed_explorer_selected_seeds",
             placeholder="Search and select one or more seeds",
+            help="Select starting proteins to find the evolutionary groups linked to them.",
         )
     with control_two:
         match_mode = st.radio(
@@ -2441,6 +2627,7 @@ def _render_seed_group_explorer(
                 else "Return only groups containing all selected seeds"
             ),
             key="seed_explorer_match_mode",
+            help="Choose whether a group needs to contain any or all selected seeds.",
         )
     if not selected_seeds:
         st.info("Select at least one seed identifier to run the group search.")
@@ -2474,6 +2661,7 @@ def _render_seed_group_explorer(
         options=group_summary["primary_group_id"].astype(str).tolist(),
         default=group_summary["primary_group_id"].astype(str).tolist(),
         key="seed_explorer_selected_groups",
+        help="Select the groups whose linked evidence you want to inspect together.",
     )
     selected_species = st.multiselect(
         "Filter the member table by species",
@@ -2529,6 +2717,7 @@ def _render_seed_group_explorer(
                     "Evidence relation",
                     evidence_relations,
                     key="seed_explorer_evidence_relation",
+                    help="Choose the source table for this evidence preview.",
                 )
                 evidence = collect_candidate_evidence(
                     connection=connection,
@@ -2981,6 +3170,7 @@ def _render_structural_alignment_section(
             relation_names,
             index=relation_names.index(preferred),
             key="structural_alignment_plot_relation",
+            help="Choose the recorded alignment results that supply the plotted points.",
         )
         plot_columns = dict(compatible)[plot_relation]
         requested = st.number_input(
@@ -2989,6 +3179,7 @@ def _render_structural_alignment_section(
             max_value=config.max_rows,
             value=min(config.max_rows, 1972),
             key="structural_alignment_plot_rows",
+            help="Cap the points drawn to keep large comparisons responsive.",
         )
         plot_rows = preview_selected_columns(
             connection,
@@ -3108,6 +3299,10 @@ def _ranking_weight_sliders(*, group: str) -> dict[str, float]:
                 value=default,
                 step=0.05,
                 key=f"ranking_weight_{group}_{component}",
+                help=(
+                    "Relative weights are normalised across components. Zero removes this "
+                    "contribution."
+                ),
             )
     total = sum(values.values())
     if total > 0:
@@ -3216,6 +3411,7 @@ def _render_ranking_sensitivity(
         max_value=max(1, min(len(ranked), 500)),
         value=max(1, min(len(ranked), 100)),
         key="ranking_rows_to_show",
+        help="Limit the preview of the exploratory ranking. Saved release ranks stay unchanged.",
     )
     _display_dataframe(frame=ranked.head(int(rows_to_show)), height=620)
     render_table_downloads(
@@ -3540,32 +3736,31 @@ def _render_computational_recommendations(
     specification = SECTION_SPECS["final_recommendations"]
     st.subheader(str(specification["title"]))
     st.caption(str(specification["description"]))
-    st.info(
-        "A full explanation of every ranking formula, recorded weight, ordering "
-        "rule and tie-break appears below the result table. A focused final-gate "
-        "slider and a non-authoritative weighting-sensitivity explorer are also "
-        "provided without rewriting the recorded result."
-    )
-    _render_section(
-        connection=connection,
-        config=config,
-        section="final_recommendations",
-        show_heading=False,
-    )
-    _render_final_druggability_sensitivity(
-        connection=connection,
-        config=config,
-    )
-    st.markdown(RANKING_METHODOLOGY_MARKDOWN)
-    with st.expander(
-        "Alternative weighting sensitivity explorer",
-        expanded=False,
-    ):
-        st.warning(
-            "This explorer changes only an in-memory sensitivity ranking. It does "
-            "not rewrite the authoritative rank, gate decisions or source resource."
+    results, sensitivity, weights, methods = st.tabs((
+        "Recorded recommendations", "Test a druggability cut-off",
+        "Try alternative weights", "How ranks are calculated",
+    ))
+    with results:
+        _render_section(
+            connection=connection,
+            config=config,
+            section="final_recommendations",
+            show_heading=False,
         )
+    with sensitivity:
+        _render_final_druggability_sensitivity(connection=connection, config=config)
+    with weights:
+        st.subheader(
+            "Alternative weighting sensitivity explorer",
+            help=(
+                "Change the relative contribution of each evidence type. Each set of "
+                "weights is normalised to sum to one. Reset restores the release defaults."
+            ),
+        )
+        st.info("These exploratory weights leave the recorded ranks and gate decisions unchanged.")
         _render_ranking_sensitivity(connection=connection, config=config)
+    with methods:
+        st.markdown(RANKING_METHODOLOGY_MARKDOWN)
 
 
 def _render_expression_section(
@@ -3573,21 +3768,54 @@ def _render_expression_section(
     connection: object,
     config: AppConfig,
 ) -> None:
-    """Render candidate expression with explicit tissue and evidence-state controls."""
-    show_expression_lookup(connection=connection, config=config)
-    relations = relations_for_section(connection, "expression")
-    if ("candidate_expression_context_summary" not in relations or not connection.execute(
-        "SELECT EXISTS (SELECT 1 FROM candidate_expression_context_summary LIMIT 1)"
-    ).fetchone()[0]):
+    """Separate the exact lookup from independent release-wide analyses."""
+    relation = "candidate_expression_context_summary"
+    has_tissues = relation in relations_for_section(connection, "expression") and bool(
+        connection.execute(
+            "SELECT EXISTS (SELECT 1 FROM candidate_expression_context_summary LIMIT 1)"
+        ).fetchone()[0]
+    )
+    if not has_tissues:
         st.warning(
             "This data release does not yet contain candidate-by-tissue expression rows. "
             "The summary may still contain measured context counts. An unmapped protein has "
-            "unknown expression. Use the exact lookup above to inspect a member and its species."
+            "unknown expression. Use the exact lookup to inspect a member and its species."
         )
-        _render_section(connection=connection, config=config, section="expression")
-        return
-    relation = "candidate_expression_context_summary"
-    st.subheader("Candidate expression by tissue and biological context")
+    views = ["Protein, HOG or gene", "Browse the full release"]
+    if has_tissues:
+        views.append("Heatmap & volcano")
+    panels = st.tabs(views)
+    with panels[0]:
+        show_expression_lookup(connection=connection, config=config)
+    with panels[1]:
+        st.subheader(
+            "Browse the full expression release",
+            help=(
+                "These filters start from the whole release. Enter the group or protein "
+                "again to narrow this table. The heatmap also has its own selection."
+            ),
+        )
+        st.caption("These filters are independent of the exact lookup.")
+        if not has_tissues:
+            _render_section(connection=connection, config=config, section="expression")
+            return
+        _render_expression_table(connection=connection, config=config, relation=relation)
+    with panels[2]:
+        _render_expression_section_visualisations(
+            connection=connection, expression_relation=relation,
+        )
+
+
+def _render_expression_table(*, connection: object, config: AppConfig, relation: str) -> None:
+    """Filter the release-wide tissue table independently of the exact lookup.
+
+    Args:
+        connection: Open read-only release connection.
+        config: Display limits for the selected release.
+        relation: Available candidate tissue-context relation.
+    """
+    st.caption("Table downloads contain the displayed rows and columns.")
+    st.markdown("#### Candidate expression by tissue and biological context")
     st.caption(
         "Each row links a member to its Atlas gene and experimental condition. Read the "
         "recorded statistic, expression unit and positivity flag together. The workflow "
@@ -3614,12 +3842,16 @@ def _render_expression_section(
             "Species",
             options=["All", *species_values],
             key="expression_context_species",
+            help=(
+                "Filter the release table by member species. The exact lookup is independent."
+            ),
         )
     with filter_two:
         tissue = st.selectbox(
             "Tissue / organism part",
             options=["All", *tissue_values],
             key="expression_context_tissue",
+            help="Restrict rows to one recorded tissue or organism part across matching studies.",
         )
     with filter_three:
         search_text = st.text_input(
@@ -3637,12 +3869,17 @@ def _render_expression_section(
             "Tissue-metadata status",
             options=["All", *metadata_values],
             key="expression_context_metadata_status",
+            help="Check whether the Atlas context could be assigned a tissue label.",
         )
     with status_two:
         expression_positive = st.selectbox(
             "Median expression support",
             options=["All", "Positive", "Below threshold"],
             key="expression_context_positive",
+            help=(
+                "Use the positivity flag saved for each context. This filter does not recompute a "
+                "cut-off."
+            ),
         )
     available = relation_columns(connection, relation)
     selected = st.multiselect(
@@ -3650,6 +3887,7 @@ def _render_expression_section(
         available,
         default=default_columns("expression", available),
         key="expression_context_columns",
+        help="Select the fields to display and include in the preview downloads.",
     )
     maximum_rows = st.number_input(
         "Maximum rows",
@@ -3657,6 +3895,10 @@ def _render_expression_section(
         max_value=min(config.max_rows, 10_000),
         value=min(config.max_rows, 1000),
         key="expression_context_rows",
+        help=(
+            "Limit the table and both downloads below. Use the exact lookup for a full matching "
+            "export."
+        ),
     )
     if not selected:
         st.warning("Select at least one column.")
@@ -3682,32 +3924,33 @@ def _render_expression_section(
     )
     with st.expander("Mapping summary and audit relations"):
         _render_section(connection=connection, config=config, section="expression")
-    _render_expression_section_visualisations(
-        connection=connection,
-        expression_relation=relation,
-    )
 
 
 def _render_overview(*, connection: object, config: AppConfig) -> None:
     """Render corrected group-level outcomes and interpretation boundaries."""
+    render_shortcuts()
     st.subheader("Grant-aligned evidence overview")
     metrics = grant_overview(connection)
     first, second, third, fourth = st.columns(4)
     first.metric(
         "Evolutionary groups assessed",
         f"{metrics['candidate_count']:,}",
+        help="Groups in the ranking source. Several discovery clusters can map to one group.",
     )
     second.metric(
         "Milestone 1 pre-structure passes",
         f"{metrics['prestructure_pass_count']:,}",
+        help="Groups recorded as passing the screen before structural evidence was added.",
     )
     third.metric(
         "All current stringent gates passed",
         f"{metrics['final_pass_count']:,}",
+        help="Groups passing the recorded final criteria. This is a computational screen.",
     )
     fourth.metric(
         "Structurally assessed groups",
         f"{metrics['structural_assessed_count']:,}",
+        help="Groups with a structural assessment, including those that did not pass.",
     )
 
     milestone_one, milestone_two, boundary = st.columns(3)
@@ -3781,6 +4024,10 @@ def _threshold_pair(field: str, label: str, default: float) -> float:
             key=slider_key,
             on_change=_sync_threshold_control,
             args=(field, "slider"),
+            help=(
+                "Move the slider or type the same cut-off alongside it. Only this exploratory "
+                "screen changes."
+            ),
         )
     with number_column:
         st.number_input(
@@ -3792,6 +4039,7 @@ def _threshold_pair(field: str, label: str, default: float) -> float:
             on_change=_sync_threshold_control,
             args=(field, "number"),
             label_visibility="visible",
+            help="Enter the precise value to use for the adjacent slider.",
         )
     st.caption(SLIDER_HELP[field])
     return float(st.session_state[number_key])
@@ -3813,6 +4061,7 @@ def _render_glossary(*, connection: object) -> None:
         "Glossary section",
         options=("All sections", *sections),
         key="glossary_section",
+        help="Narrow the glossary by subject or search across all sections.",
     )
     curated_rows = [
         {"Section": section, **row}
@@ -3851,6 +4100,7 @@ def _render_glossary(*, connection: object) -> None:
         "Filter glossary terms, definitions or source-table names",
         value="",
         key="glossary_filter",
+        help="Try a term such as surprise, pLDDT or HOG to find its meaning and evidence source.",
     ).strip()
     if filter_text:
         needle = filter_text.casefold()
@@ -3903,6 +4153,7 @@ def _active_threshold_settings() -> tuple[ThresholdSettings, ThresholdSettings]:
             "all": "All evaluated groups",
         }[value],
         key="threshold_result_scope",
+        help="Choose which assessment states to include in this exploratory comparison.",
     )
     st.markdown("##### Pre-structure thresholds")
     values: dict[str, object] = {
@@ -3934,12 +4185,17 @@ def _active_threshold_settings() -> tuple[ThresholdSettings, ThresholdSettings]:
             "Require assessable domain evidence",
             value=defaults.require_domain_evidence,
             key="threshold_require_domain_evidence",
+            help=(
+                "Require domain evidence that can be assessed. Missing data and a negative result "
+                "differ."
+            ),
         )
     with evidence_two:
         values["require_expression_evidence"] = st.checkbox(
             "Require assessable expression evidence",
             value=defaults.require_expression_evidence,
             key="threshold_require_expression_evidence",
+            help="Require assessable RNA-seq evidence. An unmapped protein has unknown expression.",
         )
 
     st.markdown("##### Structural thresholds")
@@ -3963,18 +4219,24 @@ def _active_threshold_settings() -> tuple[ThresholdSettings, ThresholdSettings]:
             "Require conserved pocket-bearing sequence region",
             value=defaults.require_conserved_region,
             key="threshold_require_conserved_region",
+            help=(
+                "Restrict results to groups meeting the pocket-region sequence conservation "
+                "criterion."
+            ),
         )
     with structural_two:
         values["require_all_member_mapping"] = st.checkbox(
             "Require every assessed member to pass pocket mapping",
             value=defaults.require_all_member_mapping,
             key="threshold_require_all_member_mapping",
+            help="Require a passing pocket map for every assessed member of the group.",
         )
     with structural_three:
         values["require_strict_3d"] = st.checkbox(
             "Require strictly conserved corresponding 3D pocket",
             value=defaults.require_strict_3d,
             key="threshold_require_strict_3d",
+            help="Apply the strict correspondence test between pockets in aligned models.",
         )
     values["include_not_assessed"] = st.checkbox(
         "Also display groups not structurally assessed",
@@ -4005,6 +4267,7 @@ def _render_threshold_explorer(
             max_value=min(config.max_rows, 10_000),
             value=min(config.max_rows, 1000),
             key="threshold_max_rows",
+            help="Limit the displayed rows after the exploratory thresholds have been applied.",
         )
     with explanation_column:
         st.markdown("##### Interpretation")
@@ -4340,6 +4603,7 @@ def _render_human_plant_structural_review(
                 value=7,
                 step=1,
                 key="human_plant_rank_check",
+                help="Select a group by the original rank in its parent release.",
             )
         )
         if queried_rank in ranks:
@@ -4454,6 +4718,7 @@ def _render_prepared_hog_model(
     accession = st.selectbox(
         label=label, options=included,
         key=f"{key_prefix}_protein_imager_model_{selected_hog}",
+        help="Choose one protein from the models already prepared for this HOG.",
     )
     try:
         model = prepared_hog_model(bundle=bundle, accession=str(accession))
@@ -4850,6 +5115,7 @@ def _render_within_hog_ranking(
                 max_value=max(1, config.max_rows),
                 value=min(1000, max(1, config.max_rows)),
                 key="within_hog_maximum_rows",
+                help="Limit the displayed proteins within the selected HOG.",
             )
         )
     if not selected_columns:
@@ -5020,6 +5286,7 @@ def _render_candidate_landscape(
             index=list(metric_columns).index(default_x),
             format_func=lambda column: CANDIDATE_METRIC_LABELS[column],
             key="visual_landscape_x",
+            help="Choose the recorded measure along the horizontal axis.",
         )
     with control_two:
         y_column = st.selectbox(
@@ -5028,6 +5295,7 @@ def _render_candidate_landscape(
             index=list(metric_columns).index(default_y),
             format_func=lambda column: CANDIDATE_METRIC_LABELS[column],
             key="visual_landscape_y",
+            help="Choose the recorded measure along the vertical axis.",
         )
     with control_three:
         colour_options = [None, *colour_columns]
@@ -5042,6 +5310,7 @@ def _render_candidate_landscape(
                 )
             ),
             key="visual_landscape_colour",
+            help="Colour points by a recorded field to compare groups in the same plot.",
         )
     with control_four:
         size_options = [None, *metric_columns]
@@ -5052,6 +5321,7 @@ def _render_candidate_landscape(
                 "Fixed size" if column is None else CANDIDATE_METRIC_LABELS[column]
             ),
             key="visual_landscape_size",
+            help="Vary marker size using another measure or leave the size constant.",
         )
     figure = build_candidate_landscape_figure(
         frame=frame,
@@ -5149,6 +5419,7 @@ def _render_candidate_landscape(
             else 0
         ),
         key="visual_evidence_relation",
+        help="Choose the underlying table to inspect for the selected candidate.",
     )
     evidence_limit = st.number_input(
         "Maximum supporting rows",
@@ -5156,6 +5427,7 @@ def _render_candidate_landscape(
         max_value=min(config.max_rows, 10_000),
         value=min(config.max_rows, 1000),
         key="visual_evidence_rows",
+        help="Limit the number of evidence records shown for the selected candidate.",
     )
     evidence = collect_candidate_evidence(
         connection=connection,
@@ -5242,6 +5514,10 @@ def _render_expression_heatmap(
         options,
         format_func=lambda value: labels[value],
         key=candidate_key,
+        help=(
+            "Choose up to 25 groups to compare in the heatmap. Missing measurements remain "
+            "distinct."
+        ),
     )
     if not selected_candidates:
         st.info("Select at least one candidate group.")
@@ -5272,24 +5548,31 @@ def _render_expression_heatmap(
             contexts,
             format_func=lambda column: EXPRESSION_CONTEXT_LABELS[column],
             key=f"{key_prefix}_heatmap_context",
+            help="Choose which recorded tissue or condition field defines the heatmap columns.",
         )
     with control_two:
         expression_unit = st.selectbox(
             "Expression unit",
             units,
             key=f"{key_prefix}_heatmap_unit",
+            help="Compare one unit at a time. TPM and FPKM use different normalisation methods.",
         )
     with control_three:
         species = st.selectbox(
             "Species",
             ["All", *species_values],
             key=f"{key_prefix}_heatmap_species",
+            help=(
+                "Restrict the heatmap to contexts from one species or include all available "
+                "species."
+            ),
         )
     with control_four:
         log_transform = st.checkbox(
             "Use log2(1 + expression)",
             value=True,
             key=f"{key_prefix}_heatmap_log",
+            help="Compress large differences for display. A measured zero remains zero.",
         )
     cells = collect_expression_heatmap(
         connection=connection,
@@ -5337,9 +5620,8 @@ def _render_expression_section_visualisations(
     """Place the heatmap and volcano views beside expression evidence tables."""
     st.markdown("### Expression visualisations")
     st.caption(
-        "These are the same scientific views exposed in Visual explorer, placed "
-        "here so expression evidence and its visual summaries can be reviewed "
-        "without changing the main section."
+        "Select groups below to compare their expression in a heatmap. Volcano plots "
+        "require a differential-expression table with fold changes and significance values."
     )
     visual_tabs = st.tabs(("Expression heatmap", "Volcano eligibility"))
     with visual_tabs[0]:
@@ -5428,6 +5710,7 @@ def _render_species_tissue_profiles(
         options,
         format_func=lambda value: labels[value],
         key="visual_profile_candidate",
+        help="Choose the group whose member expression profiles you want to inspect.",
     )
     units = distinct_text_values(
         connection=connection,
@@ -5448,18 +5731,24 @@ def _render_species_tissue_profiles(
             "Expression unit",
             units,
             key="visual_profile_unit",
+            help=(
+                "Compare like units within the selected group. TPM and FPKM are distinct "
+                "measures."
+            ),
         )
     with control_two:
         species = st.selectbox(
             "Species filter",
             ["All", *species_values],
             key="visual_profile_species",
+            help="Restrict the profile to measurements from a selected species.",
         )
     with control_three:
         log_transform = st.checkbox(
             "Use log2(1 + expression)",
             value=True,
             key="visual_profile_log",
+            help="Compress the expression scale for display while preserving measured zeros.",
         )
     with control_four:
         maximum_rows = st.number_input(
@@ -5469,6 +5758,7 @@ def _render_species_tissue_profiles(
             value=10_000,
             step=100,
             key="visual_profile_rows",
+            help="Set the maximum number of underlying observations to inspect.",
         )
     summary = collect_expression_tissue_summary(
         connection=connection,
@@ -5579,6 +5869,10 @@ def _render_volcano_view(
         list(labels),
         format_func=lambda value: labels[value],
         key=f"{key_prefix}_volcano_relation",
+        help=(
+            "Choose a table of statistical contrasts. Baseline abundances alone cannot form a "
+            "volcano plot."
+        ),
     )
     capability = next(
         item for item in capabilities if item["relation"] == relation
@@ -5592,6 +5886,10 @@ def _render_volcano_view(
             value=1.0,
             step=0.1,
             key=f"{key_prefix}_volcano_effect",
+            help=(
+                "Highlight changes of this magnitude in either direction. One corresponds to a "
+                "twofold change."
+            ),
         )
     with threshold_two:
         significance_threshold = st.number_input(
@@ -5601,6 +5899,10 @@ def _render_volcano_view(
             value=0.05,
             format="%.6f",
             key=f"{key_prefix}_volcano_significance",
+            help=(
+                "Set the significance cut-off for the probability field identified in this "
+                "comparison."
+            ),
         )
     rows = collect_differential_expression(
         connection=connection,
@@ -5717,10 +6019,11 @@ def render_app() -> None:
     """Render the complete point-and-click ARIA E3 resource explorer."""
     st.set_page_config(page_title="ARIA Plant E3 Resource", layout="wide")
     st.markdown(_WRAPPED_TAB_CSS, unsafe_allow_html=True)
-    st.title("ARIA plant E3 discovery and ligandability resource")
-    st.caption(
-        "Browse published E3 evidence, compare selected proteins and export the underlying data."
-    )
+    with st.container(key="e3_header"):
+        title, finder = st.columns([3, 2], vertical_alignment="center")
+        title.title("ARIA plant E3 discovery and ligandability resource")
+        with finder:
+            render_finder()
     try:
         config = config_from_environment()
         validate_config(config)
@@ -5740,6 +6043,19 @@ def render_app() -> None:
         config.taxonomy_map,
     )
 
+    st.session_state.setdefault("e3_navigation_stage", navigation_stage_labels()[1])
+    with st.sidebar.container(key="e3_sections"):
+        selected_stage_label = st.radio(
+            "Analysis section",
+            options=navigation_stage_labels(),
+            key="e3_navigation_stage",
+            help=(
+                "Choose an area here, then pick a page above the results. "
+                "Information → Overview returns to the starting shortcuts. "
+                "Only the page you open loads its analysis."
+            ),
+        )
+    st.sidebar.divider()
     st.sidebar.header("Data release")
     st.sidebar.caption(f"E3 Python app v{__version__}")
     st.sidebar.caption(f"{config.source_path.name} · {config.source_mode}")
@@ -5929,25 +6245,15 @@ def render_app() -> None:
                     config=config,
                 ),
             }
-            selected_stage_label = st.radio(
-                "Analysis section",
-                options=navigation_stage_labels(),
-                index=1,
-                horizontal=True,
-                key="e3_navigation_stage",
-                help=(
-                    "Only the selected page is queried and rendered. This keeps "
-                    "interactive filtering responsive while preserving all sections."
-                ),
-            )
             selected_stage = navigation_stage(label=selected_stage_label)
-            st.caption(selected_stage.description)
-            selected_page_title = st.radio(
-                "Page",
-                options=tuple(page.title for page in selected_stage.pages),
-                horizontal=True,
-                key=f"e3_navigation_page_{selected_stage_label}",
-            )
+            with st.container(key="e3_pages"):
+                selected_page_title = st.radio(
+                    "Page",
+                    options=tuple(page.title for page in selected_stage.pages),
+                    horizontal=True,
+                    key=f"e3_navigation_page_{selected_stage_label}",
+                    help=selected_stage.description,
+                )
             selected_page = navigation_page(
                 stage=selected_stage,
                 title=selected_page_title,
@@ -5957,9 +6263,17 @@ def render_app() -> None:
                 selected_stage.label,
                 selected_page.title,
             )
-            _render_tab_help(tab_name=selected_page.title)
-            if selected_page.method_annotation:
-                _render_method_annotation(tab_name=selected_page.title)
+            with st.container(key="e3_page_help"):
+                st.caption(f"**{selected_stage.label}  /  {selected_page.title}**"
+                           f"  ·  {TASKS[selected_page.title]}")
+                if selected_page.method_annotation:
+                    guide, methods = st.columns(2)
+                    with guide:
+                        _render_tab_help(tab_name=selected_page.title)
+                    with methods:
+                        _render_method_annotation(tab_name=selected_page.title)
+                else:
+                    _render_tab_help(tab_name=selected_page.title)
             page_renderers[selected_page.title]()
     except AppError as exc:
         LOGGER.exception("The E3 application could not render")

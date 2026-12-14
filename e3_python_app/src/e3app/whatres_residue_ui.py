@@ -240,7 +240,13 @@ def render_residue_controls(
     st.caption(f"{target.label} · {int(assessed.sum()):,}/{len(frame):,} residues assessed · "
                f"{int(flagged.sum()):,} residues with flagged geometry")
     with st.expander("Inspect residue measurements"):
-        flagged_only = st.checkbox("Show only residues with outliers", key=f"{key}_flagged_only")
+        flagged_only = st.checkbox(
+            "Show only residues with outliers", key=f"{key}_flagged_only",
+            help=(
+                "Hide rows without flagged measurements. The model and pocket summaries stay "
+                "unchanged."
+            ),
+        )
         show_geometry_table(frame=frame[flagged] if flagged_only else frame,
                             columns=RESIDUE_GEOMETRY_COLUMNS)
     geometry_download(frame=frame, report=report, target=target, key=key, kind="residue")

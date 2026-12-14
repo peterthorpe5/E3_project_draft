@@ -198,7 +198,11 @@ def show_full_model(*, content: bytes, filename: str, predicted: bool, key: str)
             "B factors measure displacement and have a different interpretation.",
         )
         colour = quality and st.checkbox(
-            "Colour atoms by pLDDT", value=True, key=f"{scope}_colour"
+            "Colour atoms by pLDDT", value=True, key=f"{scope}_colour",
+            help=(
+                "pLDDT estimates local confidence in a prediction. Grey positions have no "
+                "available score."
+            ),
         )
         st.caption(f"{len(atoms):,} atoms · SHA-256 {digest}")
         if atoms.atom.eq("CA").all():
@@ -222,6 +226,10 @@ def show_full_model(*, content: bytes, filename: str, predicted: bool, key: str)
                 options=chains,
                 key=f"{scope}_chain",
                 format_func=lambda value: value or "(blank chain)",
+                help=(
+                    "Choose which chain to crop for this view. Other chains keep their current "
+                    "extent."
+                ),
             )
             residues = atoms.loc[atoms.polymer & atoms.chain.eq(chain)].drop_duplicates("number")
             n, c = terminal_bounds(scores=residues.plddt.tolist(), threshold=70, minimum=10)
@@ -243,6 +251,10 @@ def show_full_model(*, content: bytes, filename: str, predicted: bool, key: str)
                     len(residues),
                     (1, len(residues)),
                     key=f"{scope}_{chain}_interval",
+                    help=(
+                        "Select the first and last positions to keep in chain order. This only "
+                        "changes the display."
+                    ),
                 )
             elif mode == "Suggested pLDDT trim":
                 begin, end = n + 1, len(residues) - c

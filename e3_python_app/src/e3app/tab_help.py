@@ -115,8 +115,9 @@ TOP_LEVEL_TAB_HELP = {
     ),
     "Computational recommendations": TabHelpEntry(
         instruction=(
-            "Review the recorded final ranking, gate outcomes and exclusion reasons; sensitivity "
-            "controls do not overwrite the authoritative recommendation."
+            "Start with Recorded recommendations for ranks and exclusion reasons. Test a "
+            "druggability cut-off or try alternative weights in their own tabs. Open How "
+            "ranks are calculated for the formulas and tie-break rules."
         ),
         yields=(
             "The authoritative recommendation table, a focused all-members druggability "
@@ -137,8 +138,9 @@ TOP_LEVEL_TAB_HELP = {
     ),
     "Independent structural-review shortlist": TabHelpEntry(
         instruction=(
-            "Choose the immutable top 200 cohort or export up to 1,000 HOGs from the complete "
-            "recorded pre-structure ranking; existing structural results remain excluded."
+            "Start with the first 200 HOGs or choose up to 1,000 from the recorded "
+            "pre-structure ranking, subject to the display limit. Check the saved structural "
+            "evidence separately to see which groups were assessed."
         ),
         yields=(
             "An independent root-HOG review queue with authoritative pre-structure rank, pass "
@@ -258,13 +260,14 @@ TOP_LEVEL_TAB_HELP = {
     ),
     "Expression": TabHelpEntry(
         instruction=(
-            "Filter by species, tissue and identifier; median TPM is used where available and "
-            "missing mappings remain unavailable rather than measured zero."
+            "Choose Protein, HOG / OG or Atlas gene, enter one complete identifier and "
+            "select Find RNA-seq evidence. Compare coverage by species, then choose one "
+            "study for tissue medians. Browse the full release has its own table filters."
         ),
         yields=(
-            "Candidate-by-experiment-context expression rows with tissue and metadata filters, "
-            "evidence-state fields, selected statistics and TSV or Excel downloads from the "
-            "currently loaded Expression Atlas resource."
+            "Distinct protein counts, tissue medians in the study’s unit and the records "
+            "behind each result. Missing mappings do not establish zero expression. The "
+            "table downloads cover its preview. Use the exact lookup for complete exports."
         ),
     ),
     "Ligandability": TabHelpEntry(

@@ -4,6 +4,20 @@ This changelog consolidates the package's historical release notes. Entries are 
 
 <!-- generated-by: consolidate_release_notes.py -->
 
+## v0.24.0
+
+- Add a task finder across all 35 pages and six shortcuts on Overview.
+  Keep the eight existing sections in the sidebar and highlight the current page.
+- Open a selected group directly in Expression. Label coverage and tissue charts,
+  keep zero measurements distinct from missing evidence and explain export scope.
+- Add local help to the analysis inputs, including model inspection, orthology
+  filters and research tools. Clarify that the independent shortlist size does
+  not determine how many structures a release assessed.
+- Preserve missing pass and input-candidate flags in human HOG tables when
+  the source provides no value. Recorded ranks and explicit failures are unchanged.
+- Exercise the task finder, group hand-off, charts and controls in automated tests.
+  These interface changes require no data rebuild.
+
 ## v0.23.22
 
 - Fix a macOS test failure by checking that WhatRes opened the expected file

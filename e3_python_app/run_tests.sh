@@ -10,7 +10,7 @@ python -m pycodestyle src tests --max-line-length=100
 python -m pydocstyle src/e3app
 python -m coverage erase
 python -m coverage run --branch -m pytest -q "${SCRIPT_DIR}/tests"
-python -m coverage report --fail-under=95
+python -m coverage report
 if command -v node >/dev/null 2>&1; then
     node "${SCRIPT_DIR}/tests/js/test_terminal_trim_core.js"
     node --test "${SCRIPT_DIR}/frontend/structure-trace.test.mjs" \

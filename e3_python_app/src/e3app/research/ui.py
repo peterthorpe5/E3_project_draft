@@ -833,6 +833,7 @@ def render_discovery(*, config: ResearchConfig, connection: object | None) -> No
                         frame.head(30),
                         x="member_count",
                         y="cluster_id",
+                        labels={"member_count": "Members (log scale)", "cluster_id": "Cluster"},
                         orientation="h",
                         log_x=True,
                     ),
@@ -1306,6 +1307,7 @@ def render_subcluster_result(
     view = st.radio(
         "Result view", options=("Network", "Statistics and comparison"), horizontal=True,
         key=f"subcluster_result_view_{job_id}",
+        help="Switch between views of the same result without launching another analysis.",
     )
     labels = {"": "Overview"}
     labels.update({
@@ -1365,7 +1367,10 @@ def render_subcluster_result(
     with st.expander("Subcluster sizes and audit summary"):
         st.dataframe(frame, hide_index=True)
         st.plotly_chart(
-            px.bar(frame.head(50), x="subcluster_id", y="member_count", log_y=True),
+            px.bar(
+                frame.head(50), x="subcluster_id", y="member_count", log_y=True,
+                labels={"subcluster_id": "Subcluster", "member_count": "Members (log scale)"},
+            ),
             key=f"subcluster_sizes_{job_id}",
         )
 
@@ -1728,6 +1733,7 @@ def render_saved_tree(
         json_text = json.dumps(dataset, indent=2, allow_nan=False) + "\n"
     if config.auspice_url and has_dataset and st.toggle(
         "Use configured Auspice viewer", value=True, key=f"auspice_server_{job_id}",
+        help="Open the tree using the Auspice viewer configured on this host.",
     ):
         components.iframe(
             auspice_dataset_url(base_url=config.auspice_url, job_id=job_id),
@@ -1950,6 +1956,10 @@ def render_alignments(
 
         show_heatmap = st.toggle(
             "Show identity heatmap beside JBrowse", value=True, key="show_alignment_heatmap",
+            help=(
+                "Show pairwise sequence identities alongside the alignment to compare related "
+                "proteins."
+            ),
         )
         viewer_column, heatmap_column = (
             st.columns((3, 2), gap="medium") if show_heatmap else (st.container(), None)
@@ -2228,7 +2238,10 @@ def render_uploaded_model(*, config: ResearchConfig) -> None:
     try:
         pdb = models[0].content.decode("utf-8-sig")
         records = uploaded_proteins(text=fasta)
-        identifier = st.selectbox("Original protein ID", options=list(records))
+        identifier = st.selectbox(
+            "Original protein ID", options=list(records),
+            help="Use the original FASTA identifier to match a result to the input protein.",
+        )
         sequence = records[identifier]
         residues = pdb_evidence(pdb=pdb, expected_sequence=sequence)
     except (UnicodeDecodeError, ResearchError) as exc:

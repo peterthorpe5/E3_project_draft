@@ -148,9 +148,9 @@ METHOD_ANNOTATIONS = {
                 bullets=(
                     "The authoritative root-level HOG pre-structure rank uses discovery, "
                     "orthology/species, E3-associated domain and expression evidence.",
-                    "The default is the immutable top 200 production cohort. The control can "
-                    "export up to 1,000 pre-structure-ranked HOGs as a separate exploratory "
-                    "queue; ranks beyond 200 are not labelled structurally assessed.",
+                    "The shortlist defaults to 200 HOGs and can show up to 1,000, subject "
+                    "to the preview limit. The structural coverage of a release is independent "
+                    "of this list size. Check saved assessments in the group dossier.",
                     "The recorded pre-structure-pass filter is optional.",
                 ),
             ),

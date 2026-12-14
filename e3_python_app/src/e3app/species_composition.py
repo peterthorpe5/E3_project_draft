@@ -101,6 +101,7 @@ def render_species_counts(
                 format_func=lambda start: f"{start + 1:,}–{min(start + 25, len(ordered)):,}"
                 f" of {len(ordered):,}",
                 key=f"{key}_species_page",
+                help="Limit the chart to selected species. The counts represent recorded members.",
             )
             displayed = ordered.iloc[start:start + 25]
         st.plotly_chart(

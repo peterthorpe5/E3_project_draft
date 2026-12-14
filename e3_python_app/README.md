@@ -48,12 +48,11 @@ For an existing installation, use
 source tests can run before editable installation. The editable install remains
 required for the `e3-python-app` command.
 
-The release quality gate includes focused human-HOG, plant–human-HOG,
-HOG-level human/Arabidopsis representative and
-multi-field list-search tests in addition to branch-aware coverage at or above 95%
-of DuckDB, master-Parquet, run-directory, glossary, expression-context,
-visualisation, threshold, portable-review, Excel export and headless Streamlit
-behaviour.
+The release checks require **more than 95% combined statement and branch
+coverage** across the Python package, including the Streamlit entry point and
+research workbench. Tests exercise all 35 page destinations, group selection,
+exports and older data releases. With Node.js installed, the same command
+also runs the JavaScript checks for trimming and colouring.
 
 Legacy resources without `candidate_expression_context_summary` remain
 readable. The Expression tab then shows the older candidate summary plus a
@@ -122,16 +121,46 @@ and normalised tables under `10_integrated_resource/final_results`.
 
 ## Interface
 
-The 29 pages include a top-level **Search & results** section and six
-colour-marked scientific stages:
-information, candidate discovery, E3 orthology context, structural
-prioritisation, structural comparison, and chemistry and outputs. Search and
-All results are available directly, without entering the chemistry section.
-Only the selected
-section and page are queried and rendered, so an interaction no longer executes
-every application page. Immutable structural-review bundles are fully validated
-once per application process and then reused; explicit deployment validation is
-unchanged.
+Start on **Information → Overview**. The six shortcuts open common tasks.
+For any of the 35 pages, type a task such as `RNA-seq`, `WhatRes`, `MAFFT`
+or `export` in **Find a page or task** and select a result. This searches the
+page guide. Use **Find a protein or HOG** to search the loaded data.
+
+Choose an **Analysis section** in the sidebar and a **Page** above the results
+to browse manually. On narrow screens the top-left arrow opens the sidebar.
+Search & results and DeepClust research sit alongside the six numbered
+scientific sections. The selected section and page are highlighted. Tab to
+a menu and use the arrow keys to move between its choices.
+
+| To answer this question | Start here |
+| --- | --- |
+| Why did my protein’s group receive this rank? | Find a protein or HOG → select the group → Why did this HOG receive this rank? → Show score breakdown and recorded reasons |
+| Which members have expression measurements? | In the group dossier choose Explore RNA-seq for this group, or enter one exact ID on Expression |
+| Which tissues have measurements? | Expression → Find RNA-seq evidence → choose the species, study, unit and statistic under Expression by tissue |
+| Where are the domains and pockets? | Protein feature browser → choose a protein → Linked structure and pockets |
+| Can I change a cut-off? | Threshold explorer tests the effect of other settings without rewriting the release |
+| How do I export more than the preview? | Use the complete export in the relevant search or open All results |
+
+The question mark beside each input explains that choice. **How to use this tab**
+gives the steps and expected results. **Methods and thresholds** explains the
+scientific criteria on relevant pages. The **Glossary** defines terms such as
+HOG (hierarchical orthogroup), pLDDT and WhatRes surprise.
+
+In the RNA-seq coverage plot, proteins with measurement evidence form a subset
+of the distinct recorded proteins. A measured zero counts towards coverage.
+The tissue plot shows the median of the member–context values for the selected
+study, with protein and observation counts in the table. Keep TPM and FPKM
+separate. A missing measurement leaves expression unknown. The exact lookup,
+release-wide table and heatmap have independent filters. The preview downloads
+use the displayed rows and fields.
+
+On **Human HOGs** and **Plant & human HOGs**, a blank pass flag or input
+candidate flag means the source did not provide a value. An explicit false
+value remains a recorded negative. These pages read the ranks from the release.
+
+Only the selected page loads its analysis. Immutable structural-review bundles
+are fully validated once per application process and then reused. Explicit
+deployment validation is unchanged.
 
 Recorded structure pairs provide validated EMERALD hand-offs for canonical
 UniProt accessions, exact selected-pair FASTA export and AlphaFold Database
@@ -334,8 +363,7 @@ Wide in-app result tables give every column an explicit readable minimum width,
 then use a horizontal scrollbar and a bounded vertical viewport with a
 stationary header. Numeric display is shortened to three
 decimal places (or three significant figures for P/E/FDR/Q values) without
-changing the exported data. The main navigation labels wrap across as many rows
-as the window requires, so sections are visible without tab-scroll arrows.
+changing the exported data. Page buttons wrap to fit the available width.
 
 The phased scientific and technical contract for top-1,000 processing,
 terminal-disorder sensitivity, external Mol* hand-offs, taxonomy selectors,

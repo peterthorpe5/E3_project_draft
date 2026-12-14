@@ -38,6 +38,7 @@ from e3app.exports import (
     render_table_downloads,
     safe_file_stem,
 )
+from e3app.page_guide import open_group_expression
 from e3app.protein_dossier import (
     build_group_dossier,
     dossier_inventory,
@@ -418,6 +419,14 @@ def _render_group_dossier(
         _show_table(frame=ranks.drop(columns="numeric_rank"), height=150)
     show_rank_explanation(connection=connection, schema=schema or resource_schema(
         connection=connection), group_id=group_id, cache=group_cache, protein=protein)
+    st.button(
+        "Explore RNA-seq for this group",
+        icon=":material/bar_chart:",
+        key="dossier_open_expression",
+        help="Open Expression with this exact group selected across its recorded species.",
+        on_click=open_group_expression,
+        kwargs={"group_id": group_id, "identity": source_identity(config=config)},
+    )
     if members is not None:
         render_species_counts(
             counts=profile["species_composition"], key=f"search_{group_id}",
@@ -580,7 +589,13 @@ def _render_direct_matches(
         sources = [query.name for query in state["queries"]]
         if st.session_state.get(selected_key) not in sources:
             st.session_state.pop(selected_key, None)
-        relation = st.selectbox("Preview a direct-match source", sources, key=selected_key)
+        relation = st.selectbox(
+            "Preview a direct-match source", sources, key=selected_key,
+            help=(
+                "Preview one table containing direct hits. The linked HOG dossier has broader "
+                "coverage."
+            ),
+        )
         query = next(query for query in state["queries"] if query.name == relation)
         rows = int(
             st.number_input(
@@ -616,9 +631,9 @@ def render_resource_search(
         config: Current source and preview configuration.
     """
     st.subheader("Protein & HOG search")
-    st.markdown(
-        "**1. Find a protein or group. 2. Inspect original ranks and members. "
-        "3. Load the complete evidence dossier to download every linked record.**"
+    st.caption(
+        "Start with an accession, name or group ID. Select a matching group to see "
+        "its members, inspect the reasons for its rank or open its RNA-seq evidence."
     )
     with st.expander("❓ Which inputs can I use, and what will I get?"):
         st.markdown(
@@ -648,7 +663,7 @@ def render_resource_search(
             help="For complete HOG/OG IDs, the default reads group records directly. "
             "Enable this to also search references in other recognised fields.",
         )
-        submitted = st.form_submit_button("Search the complete loaded resource")
+        submitted = st.form_submit_button("Search the complete loaded resource", type="primary")
     state_key = "complete_resource_search"
     state = st.session_state.get(state_key)
     required = {"source", "group_only", "group_cache", "schema", "elapsed_seconds"}

@@ -113,17 +113,30 @@ def render_deepclust_exchange(*, config: ResearchConfig, connection: object | No
     st.subheader("DeepClust results and query FASTA")
     st.write("Prepare protein FASTA for Ken’s DeepClust search, then open its exported results.")
     mode = st.radio("What would you like to do?", ["Import Parquet results", "Prepare query FASTA"],
-                    horizontal=True, key="deepclust_exchange_mode")
+                    horizontal=True, key="deepclust_exchange_mode",
+                    help=(
+                        "Prepare sequences for an external search or explore the results you have "
+                        "already received."
+                    ),
+                    )
     if mode == "Import Parquet results":
         render_deepclust_parquet()
     else:
         render_query_fasta(connection=connection)
     with st.expander("Built-in DeepClust search"):
         st.caption("Uses this app’s configured DeepClust data and analysis worker.")
-        if st.checkbox("Show built-in search controls", key="legacy_deepclust_enabled"):
+        if st.checkbox(
+            "Show built-in search controls", key="legacy_deepclust_enabled",
+            help="Show the optional search tools available on this host.",
+        ):
             route = st.radio("Built-in search", ["Discover", "Top-200 cluster campaign",
                                                  "Representative homology search"],
-                             horizontal=True, key="legacy_deepclust_route")
+                             horizontal=True, key="legacy_deepclust_route",
+                             help=(
+                                 "Choose a search route to see its input requirements and "
+                                 "available results."
+                             ),
+                             )
             if route == "Discover":
                 render_discovery(config=config, connection=connection)
             elif route == "Top-200 cluster campaign":
@@ -135,7 +148,12 @@ def render_deepclust_exchange(*, config: ResearchConfig, connection: object | No
 def render_deepclust_parquet() -> None:
     """Preview an external export and optionally prepare a selected family as FASTA."""
     upload = st.file_uploader("DeepClust results Parquet", type=["parquet"],
-                              key="external_deepclust_parquet")
+                              key="external_deepclust_parquet",
+                              help=(
+                                  "Upload the Parquet export from DeepClust. Check the identifier "
+                                  "and sequence fields below."
+                              ),
+                              )
     if upload is None:
         st.caption("Upload a results export from Ken’s app when it is available.")
         return
@@ -145,16 +163,37 @@ def render_deepclust_parquet() -> None:
     preview = results_preview(reader=reader)
     st.caption(f"{reader.metadata.num_rows:,} result rows · showing the first {len(preview):,}")
     st.dataframe(preview, hide_index=True)
-    if not st.checkbox("Extract protein FASTA from this export", key="deepclust_extract_fasta"):
+    if not st.checkbox(
+        "Extract protein FASTA from this export", key="deepclust_extract_fasta",
+        help="Create a protein FASTA from exported amino-acid sequences for further analysis.",
+    ):
         return
     columns = ["", *reader.schema_arrow.names]
     st.caption("Choose the exact ID and amino-acid sequence columns. For a hit-only export, "
                "request the selected sequences from Ken’s app or use a separate protein FASTA.")
     with st.form("external_deepclust_family"):
-        identifier = st.selectbox("Protein ID column", columns)
-        sequence = st.selectbox("Amino-acid sequence column", columns)
-        cluster = st.selectbox("Cluster ID column (optional)", columns)
-        value = st.text_input("Exact cluster ID (required if a cluster column is selected)")
+        identifier = st.selectbox(
+            "Protein ID column", columns,
+            help="Choose the column containing a stable identifier for each protein.",
+        )
+        sequence = st.selectbox(
+            "Amino-acid sequence column", columns,
+            help=(
+                "Choose the field containing amino acids, rather than a description or "
+                "identifier."
+            ),
+        )
+        cluster = st.selectbox(
+            "Cluster ID column (optional)", columns,
+            help=(
+                "Choose a field to limit extraction to one cluster. Leave it unset for the whole "
+                "export."
+            ),
+        )
+        value = st.text_input(
+            "Exact cluster ID (required if a cluster column is selected)",
+            help="Copy the complete cluster identifier from the selected field in the preview.",
+        )
         prepare = st.form_submit_button("Prepare selected protein FASTA")
     identity = (upload.file_id, identifier, sequence, cluster, value.strip())
     if prepare:
@@ -181,12 +220,16 @@ def render_query_fasta(*, connection: object | None) -> None:
     st.caption("Download the query FASTA for Ken’s app or CLI. API submission will be available "
                "once its interface is defined.")
     modes = (["Published HOG members"] if connection is not None else []) + ["Upload FASTA files"]
-    mode = st.radio("Query protein source", modes, horizontal=True, key="ken_query_fasta_source")
+    mode = st.radio(
+        "Query protein source", modes, horizontal=True, key="ken_query_fasta_source",
+        help="Choose sequences stored in this release or supply your own protein FASTA.",
+    )
     if mode == "Published HOG members":
         with st.form("ken_query_hog"):
             hog = st.text_input(
                 label="Exact HOG ID", value=st.session_state.get("ken_query_selected_hog", ""),
                 placeholder="N0.HOG0003902",
+                help="Enter the full HOG identifier to list its recorded proteins.",
             )
             if st.form_submit_button("Find HOG proteins"):
                 st.session_state["ken_query_selected_hog"] = hog.strip().upper()
@@ -207,7 +250,12 @@ def render_query_fasta(*, connection: object | None) -> None:
         )
         chosen = st.multiselect("Proteins to include", list(available.index),
                                 format_func=available.label.to_dict().__getitem__,
-                                key=f"ken_query_members_{hog}")
+                                key=f"ken_query_members_{hog}",
+                                help=(
+                                    "Select the members to include in the query FASTA and its "
+                                    "identifier map."
+                                ),
+                                )
         if not chosen:
             return
         selected = available.loc[chosen]
@@ -222,7 +270,12 @@ def render_query_fasta(*, connection: object | None) -> None:
         filename = f"{hog}_deepclust_queries.fasta"
     else:
         files = st.file_uploader("Query protein FASTA files", type=["fa", "faa", "fasta"],
-                                 accept_multiple_files=True, key="ken_query_upload")
+                                 accept_multiple_files=True, key="ken_query_upload",
+                                 help=(
+                                     "Use one or more protein FASTA files with a unique "
+                                     "identifier for each record."
+                                 ),
+                                 )
         if not files:
             return
         if sum(file.size for file in files) > UPLOAD_BYTES:
@@ -282,6 +335,7 @@ def render_hog_alignment_input(
             label="HOG to align", options=ids,
             index=ids.index(previous) if previous in ids else None,
             placeholder="Type part of a HOG ID or choose from the list", key=f"{key}_hog_selector",
+            help="Type part of a HOG identifier to find a group, then check sequence availability.",
         )
         st.session_state[group_key] = selected_id or ""
     else:
@@ -290,6 +344,7 @@ def render_hog_alignment_input(
         with st.form(key=f"{key}_hog_lookup"):
             entered = st.text_input(
                 label="Exact HOG ID", key=input_key, placeholder="N0.HOG0003902",
+                help="Paste one complete group ID to load its available protein sequences.",
             )
             if st.form_submit_button(label="Load HOG members"):
                 st.session_state[group_key] = entered.strip().upper()
@@ -354,11 +409,16 @@ def render_hog_alignment_input(
     mode = st.radio(
         label="HOG sequences", options=["All available members", "Choose members"],
         horizontal=True, key=f"{key}_hog_mode_{hog}",
+        help="Align all members with sequences or choose a smaller set.",
     )
     if mode == "Choose members":
         chosen = st.multiselect(
             label="Proteins to align", options=list(available.index),
             format_func=available["label"].to_dict().__getitem__, key=f"{key}_hog_choice_{hog}",
+            help=(
+                "Choose proteins with available sequences. Only these members enter the "
+                "alignment."
+            ),
         )
         selected = available.loc[chosen]
     else:
@@ -573,7 +633,12 @@ def render_campaign(*, config: ResearchConfig, connection: object | None) -> Non
     sizes = pd.to_numeric(arg=clusters["member_count"], errors="coerce")
     available = clusters.loc[sizes.notna(), "cluster_id"].astype(str).tolist()
     selected_ids = st.multiselect("Mapped external clusters to collect", options=available,
-                                  default=available[:1], key="campaign_collect_ids")
+                                  default=available[:1], key="campaign_collect_ids",
+                                  help=(
+                                      "Select the external clusters whose mapped members you want "
+                                      "to collect."
+                                  ),
+                                  )
     if selected_ids:
         count = sizes.loc[clusters["cluster_id"].astype(str).isin(selected_ids)].sum()
         st.caption(f"Selected published members: {int(count):,}. Extraction is complete for each "
@@ -662,6 +727,7 @@ def render_alignment_heatmap(*, records: dict[str, str], job_id: str) -> None:
                 default=default_selection,
                 max_selections=limit,
                 key=f"identity_heatmap_proteins_{job_id}",
+                help="Choose aligned sequences to compare across the same alignment columns.",
             )
         calculate = st.form_submit_button("Calculate heatmap")
     st.caption(f"{len(selected):,} of {len(identifiers):,} aligned proteins selected.")
@@ -785,15 +851,28 @@ def render_comparisons(*, config: ResearchConfig) -> None:
         count_column = "member_count" if "member_count" in frame else "sequence_count"
         id_column = "subcluster_id" if "subcluster_id" in frame else "cluster_id"
         frame[count_column] = pd.to_numeric(arg=frame[count_column], errors="raise")
-        st.plotly_chart(px.bar(data_frame=frame.nlargest(n=50, columns=count_column),
-                               x=id_column, y=count_column), key="cluster_comparison_sizes")
+        st.plotly_chart(
+            px.bar(
+                data_frame=frame.nlargest(n=50, columns=count_column), x=id_column, y=count_column,
+                labels={
+                    id_column: "Subcluster" if id_column == "subcluster_id" else "Cluster",
+                    count_column: "Members" if count_column == "member_count" else "Sequences",
+                },
+            ),
+            key="cluster_comparison_sizes",
+        )
         st.caption("Largest 50 rows shown in the size chart; the table preview is bounded "
                    "to 10,000 rows. Full summaries remain downloadable.")
         if "cluster_species.tsv" in manifest["artifacts"]:
             selected = st.multiselect("Clusters/subclusters for species comparison",
                                       options=frame[id_column].astype(str).tolist(),
                                       default=frame[id_column].astype(str).head(3).tolist(),
-                                      key="species_compare_ids")
+                                      key="species_compare_ids",
+                                      help=(
+                                          "Compare the species represented in the selected "
+                                          "clusters or subclusters."
+                                      ),
+                                      )
             if st.button("Queue species overlap and hierarchical heatmap", disabled=not selected):
                 queue_action(config=config, operation="compare", parameters={
                     "kind": "species", "source_job": chosen, "cluster_ids": selected,
@@ -815,7 +894,12 @@ def render_comparisons(*, config: ResearchConfig) -> None:
             aligned=True,
         )]
         selected = st.multiselect("Protein rows for pairwise identity", options=ids,
-                                  default=ids[:200], key="pairwise_selected_ids")
+                                  default=ids[:200], key="pairwise_selected_ids",
+                                  help=(
+                                      "Select the protein sequences to include in the pairwise "
+                                      "identity comparison."
+                                  ),
+                                  )
         st.caption(f"{len(selected):,} of {len(ids):,} aligned proteins selected explicitly. "
                    "At most 1,000 rows per job; gaps and unknown residues are excluded.")
         if st.button("Queue pairwise identity and hierarchical heatmap",
@@ -1263,12 +1347,14 @@ def select_recorded_feature_context(
         st.session_state.pop("recorded_feature_hog_selection", None)
     if ids and st.radio(
         "Find proteins by", options=("HOG", "Accession or group ID"), horizontal=True, key=mode_key,
+        help="Start from a known group or search the recorded features by accession or group ID.",
     ) == "HOG":
         previous = st.session_state.get("recorded_feature_selected_hog", "")
         hog = st.selectbox(
             "HOG", options=ids, index=ids.index(previous) if previous in ids else None,
             placeholder="Type part of a HOG ID or choose from the list",
             key="recorded_feature_hog_picker",
+            help="Select a group to list its members before opening their feature tracks.",
         )
         st.session_state["recorded_feature_selected_hog"] = hog
         if hog is None:
@@ -1293,6 +1379,7 @@ def select_recorded_feature_context(
             + (f" · {row[3]}" if row[0] != row[3] else ""),
             placeholder="Type an accession or species, or choose a protein",
             key=f"recorded_feature_hog_protein_{hog}",
+            help="Check the species and accession before opening the protein’s recorded features.",
         )
         st.session_state["recorded_feature_hog_selection"] = selected
         return selected
@@ -1305,6 +1392,10 @@ def select_recorded_feature_context(
             label="Accession or HOG ID",
             key="recorded_feature_search_term",
             placeholder="For example, Q5ZC88 or N0.HOG0000390",
+            help=(
+                "Enter the accession or group ID recorded in the release to find annotated "
+                "proteins."
+            ),
         )
         if st.form_submit_button("Find recorded proteins"):
             st.session_state["recorded_feature_query"] = query.strip().upper()
@@ -1328,6 +1419,7 @@ def select_recorded_feature_context(
         format_func=lambda value: " · ".join(item.replace("_", " ") for item in value if item),
         key="recorded_feature_context",
         index=0 if query and len(contexts) == 1 else None, placeholder="Select a recorded protein",
+        help="Select the intended species and group if an accession occurs in several records.",
     )
     return (*choice, None) if choice is not None else None
 
@@ -1378,7 +1470,11 @@ def upload_text(
         options["max_upload_size"] = limit_mb
     else:
         st.caption(f"This input accepts up to {limit_mb} MB of text.")
-    uploaded = st.file_uploader(label=label, type=types, key=key, help=help_text, **options)
+    tip = help_text or (
+        f"Choose a UTF-8 text file of up to {limit_mb} MB. "
+        f"Accepted file extensions include {', '.join(types)}."
+    )
+    uploaded = st.file_uploader(label=label, type=types, key=key, help=tip, **options)
     if uploaded is None:
         return ""
     if uploaded.size > maximum:
@@ -1406,7 +1502,10 @@ def render_uploaded_features(*, config: ResearchConfig) -> None:
     reader = csv.DictReader(StringIO(annotations), delimiter="\t")
     if not {"sequence_id", "sequence_sha256", "start", "end"}.issubset(reader.fieldnames or ()):
         raise ResearchError("Upload the normalised annotations.tsv from the research worker")
-    identifier = st.selectbox("Annotated protein", options=list(records))
+    identifier = st.selectbox(
+        "Annotated protein", options=list(records),
+        help="Select a protein from the uploaded annotation results to display its feature tracks.",
+    )
     sequence = records[identifier]
     rows = [row for row in reader if row["sequence_id"] == identifier]
     features = nightingale_features(sequence_id=identifier, sequence=sequence, annotations=rows)
@@ -1456,6 +1555,7 @@ def render_uploaded_alignment(*, config: ResearchConfig, example: bool = False) 
     kind = st.radio(
         label="Tree beside the MSA", options=["No tree", "Protein tree", "Reviewed species tree"],
         horizontal=True, key="viewer_uploaded_tree_kind",
+        help="Add a Newick tree for the aligned proteins or provide a reviewed species tree.",
     )
     if kind != "No tree":
         newick = upload_text(label=f"{kind} (Newick)", types=["nwk", "newick", "tree", "nh"],
@@ -1494,6 +1594,7 @@ def render_published_alignment(
     with st.form(key="published_hog_alignment"):
         entered = st.text_input(
             label="Exact HOG ID", key="published_alignment_input", placeholder="N0.HOG0000390",
+            help="Enter a full HOG ID from the plant review to open its saved alignment.",
         )
         if st.form_submit_button(label="Find published alignment"):
             st.session_state["published_alignment_group"] = entered.strip().upper()
@@ -1635,7 +1736,12 @@ def species_view(
         return default_tree
     uploaded = st.file_uploader("Reviewed species tree (Newick)",
                                 type=["nwk", "nh", "newick", "tree"],
-                                key="msa_species_tree")
+                                key="msa_species_tree",
+                                help=(
+                                    "Provide a Newick tree whose tip labels match the species "
+                                    "used in the mapping."
+                                ),
+                                )
     text = ""
     if uploaded is not None:
         if uploaded.size > 2_000_000:
@@ -1658,7 +1764,12 @@ def species_view(
         ), sep="\t", dtype=str, keep_default_na=False)
         metadata = {row["sequence_id"]: row for row in frame.to_dict(orient="records")}
     uploaded_metadata = st.file_uploader("Reviewed sequence-to-species mapping (optional TSV)",
-                                         type=["tsv"], key="msa_species_metadata")
+                                         type=["tsv"], key="msa_species_metadata",
+                                         help=(
+                                             "Supply a tab-separated mapping when sequence IDs "
+                                             "need to be matched to tree species."
+                                         ),
+                                         )
     if uploaded_metadata is not None:
         if uploaded_metadata.size > 20_000_000:
             raise ResearchError("Species mapping exceeds 20 MB")
