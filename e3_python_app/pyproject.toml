@@ -12,11 +12,14 @@ license = "MIT"
 authors = [{name = "Peter Thorpe and collaborators"}]
 dependencies = [
   "biopython>=1.85,<2",
+  "openpyxl>=3.1,<4",
+  "packaging>=23",
   "duckdb>=1.4,<2",
   "kaleido>=0.2.1,<1",
   "pandas>=2.2,<3",
   "plotly>=6,<7",
   "pyarrow>=18,<26",
+  "rapidfuzz>=3.10,<4",
   "requests>=2.32.4,<3",
   "streamlit>=1.51,<2",
   "xlsxwriter>=3.2,<4",
@@ -39,6 +42,7 @@ dev = [
 
 [project.scripts]
 e3-python-app = "e3app.cli:main"
+e3-hog-medoids = "e3app.hog_medoid:main"
 protein-research-workbench = "e3app.research.cli:main"
 
 [tool.setuptools.packages.find]

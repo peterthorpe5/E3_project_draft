@@ -20,6 +20,7 @@ else
 fi
 bash -n \
     run_e3_python_app.sh \
+    install_e3_python_app.sh \
     run_tests.sh \
     deployment/rhel9/install_e3_python_app.sh \
     deployment/rhel9/start_e3_service.sh

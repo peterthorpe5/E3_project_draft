@@ -21,6 +21,8 @@ from e3app.evidence_inspector import (
 )
 from e3app.expression_plots import COVERAGE_LABELS, coverage_figure, tissue_figure
 from e3app.result_queries import ResourceQuery, preview_query, resource_schema
+from e3app.tpm_overlay import STAMP
+from e3app.tpm_recovery import remember_recovery, show_recovery
 
 EVIDENCE_NAMES = {
     MAPPING: "Gene mapping",
@@ -130,6 +132,11 @@ def show_expression_lookup(*, connection: duckdb.DuckDBPyConnection, config: App
     from e3app.resource_browser import render_complete_export, source_identity
 
     st.subheader("RNA-seq evidence for a protein, HOG or gene")
+    st.caption(
+        "This search reads the selected E3 release. For a root HOG, you can also look up "
+        "missing gene-level TPM in selected EMBL-EBI Expression Atlas and NCBI GEO studies. "
+        "Recovered measurements appear in the session tables and heatmaps."
+    )
     schema = resource_schema(connection=connection)
     availability = []
     for name in (MAPPING, SUMMARY, CONTEXT):
@@ -181,6 +188,10 @@ def show_expression_lookup(*, connection: duckdb.DuckDBPyConnection, config: App
         return
     scope, term = selected, query
     st.markdown(f"**{scope} · {term}**")
+    if scope == "HOG / OG":
+        recovery = show_recovery(config=config, hog=term, identity=identity)
+        if recovery:
+            remember_recovery(identity=identity, hog=term, archive=recovery)
     queries = scoped_expression(schema=schema, scope=scope, term=term)
     distribution = expression_distribution(connection=connection, queries=queries, schema=schema)
     if distribution.empty:
@@ -276,8 +287,9 @@ def show_expression_lookup(*, connection: duckdb.DuckDBPyConnection, config: App
     render_complete_export(
         connection=connection,
         queries=tuple(queries.values()),
-        source=identity,
-        description=f"Exact RNA-seq lookup for {scope} {term}",
+        source=identity + st.session_state.get(STAMP, ""),
+        description=f"Exact RNA-seq lookup for {scope} {term}"
+        + (" including session TPM" if STAMP in st.session_state else ""),
         key="expression_exact_export",
         file_stem="expression_lookup",
     )

@@ -312,8 +312,10 @@ def apply_evolutionary_group_selection(
 def _representative_sort_key(record: Mapping[str, Any]) -> tuple[Any, ...]:
     """Return a conservative deterministic full-length representative order."""
     ratio = float(record["length_ratio"])
-    reviewed = "reviewed" in str(record.get("review_status", "")).lower()
-    mapped = "mapped" in str(record.get("mapping_status", "")).lower()
+    reviewed = str(record.get("review_status", "")).strip().casefold() == "reviewed"
+    mapped = str(record.get("mapping_status", "")).strip().upper() in {
+        "MAPPED", "MATCHED", "MAPPED_UNIQUE",
+    }
     return (
         not bool(record["likely_full_length"]),
         not reviewed,

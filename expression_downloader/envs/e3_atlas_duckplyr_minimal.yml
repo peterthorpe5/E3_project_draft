@@ -8,6 +8,8 @@ dependencies:
   - certifi
   - openssl
   - pyarrow
+  - python-duckdb>=1.2,<2
+  - openpyxl>=3.1,<4
   - r-base>=4.3
   - r-dplyr
   - r-duckplyr

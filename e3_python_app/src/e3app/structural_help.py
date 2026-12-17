@@ -209,9 +209,10 @@ def reference_selection_help_markdown(
         ),
         "",
         (
-            f"Therefore, a {species} reference means that this particular representative "
-            "ranked first under those recorded evidence rules. It does not mean that it is "
-            "ancestral, closest to every member, closest to human, or biologically superior."
+            "A supplied reference can override the automatic order. The fixed model "
+            "establishes the frame for comparing pockets. The sequence medoid instead "
+            "minimises distance to all members. Neither role identifies the protein "
+            "closest to human, the most expressed member or the highest druggability score."
         ),
     ]
     if preserved_from_parent:

@@ -12,7 +12,7 @@ python -m pydocstyle --convention=google \
 python -m coverage erase
 python -m coverage run --branch --source=inst/python \
   -m unittest discover -s tests/python -p 'test_*.py' -v
-python -m coverage report --show-missing --fail-under=90
+python -m coverage report --show-missing --precision=3 --fail-under=95.001
 bash -n inst/scripts/*.sh
 
 printf 'All Expression Atlas Python quality gates passed.\n'

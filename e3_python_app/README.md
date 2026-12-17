@@ -29,6 +29,37 @@ which is an R-specific dplyr translation layer.
 
 ## Install and validate
 
+For an existing Mac environment, activate it and run these commands from the
+repository root after applying a code update.
+
+```bash
+conda activate e3_python_app
+bash e3_python_app/install_e3_python_app.sh --dev
+bash e3_python_app/install_e3_python_app.sh --check-only
+```
+
+The installer checks the selected interpreter's dependencies and imports. Use
+`--python /path/to/python` with the installer and launcher to choose the same
+interpreter explicitly. The launcher uses that interpreter to run the local checkout.
+RapidFuzz accelerates edit distance. Biopython computes the same score if RapidFuzz
+is unavailable. MAFFT is a separate executable required for aligned identity.
+
+See [RNA-seq recovery and HOG medoids](../E3_EXPRESSION_AND_MEDOIDS.md) for
+the reference choices, per-pair identity report and optional RNA-seq downloads.
+
+**Find missing TPM for this HOG** lists the available EMBL-EBI Expression Atlas
+and NCBI GEO studies. It labels gene-matching resources separately and shows
+which matrices contributed measurements. Offline checks use `E3_TPM_CACHE`
+or `~/.cache/e3/tpm` by default. An incomplete cache offers a one-time
+online retry. The release database stays local and read-only.
+
+Successful lookups feed the RNA-seq tables, exports and expression heatmaps
+during this session. The last recovered HOG opens in the heatmap with TPM
+selected. Switch **Heatmap rows** to **Protein accession** to inspect members.
+The `tpm_origin` column distinguishes original and recovered evidence.
+Use **Clear recovered TPM** to return to the release view. The separate
+recovery ZIP contains the new evidence for use in a later workflow rebuild.
+
 Create the app environment on each machine that runs the app or research worker.
 It includes FastTree, DIAMOND and MAFFT.
 
@@ -36,7 +67,7 @@ It includes FastTree, DIAMOND and MAFFT.
 cd e3_python_app
 conda env create --file environment.yml
 conda activate e3_python_app
-python -m pip install --editable '.[dev]'
+bash install_e3_python_app.sh --dev
 ./run_tests.sh
 ```
 

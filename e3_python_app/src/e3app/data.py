@@ -437,7 +437,7 @@ def list_relations(connection: duckdb.DuckDBPyConnection) -> list[str]:
     """List user tables and views in deterministic order."""
     rows = connection.execute(
         """
-        SELECT table_name
+        SELECT DISTINCT table_name
         FROM information_schema.tables
         WHERE table_schema = 'main'
         ORDER BY lower(table_name), table_name
@@ -718,6 +718,7 @@ def filter_expression_context(
     order_columns = [
         column
         for column in (
+            "tpm_origin",
             "primary_group_id",
             "species_column",
             "member_accession",
@@ -846,6 +847,7 @@ def collect_expression_heatmap(
     expression_unit: str,
     species: str = "All",
     maximum_cells: int = 10_000,
+    per_member: bool = False,
 ) -> pd.DataFrame:
     """Aggregate candidate expression into bounded heatmap cells.
 
@@ -862,6 +864,7 @@ def collect_expression_heatmap(
         expression_unit: Exact unit, normally ``TPM`` or ``FPKM``.
         species: Exact species or ``All``.
         maximum_cells: Hard aggregated-cell limit.
+        per_member: Show individual protein accessions within a selected recovery HOG.
 
     Returns:
         Aggregated heatmap cells with provenance counts.
@@ -920,6 +923,38 @@ def collect_expression_heatmap(
     if species != "All" and "species_column" in available:
         conditions.append("CAST(species_column AS VARCHAR) = ?")
         parameters.append(species)
+    if per_member and (len(selected_ids) != 1 or "tpm_origin" not in available):
+        raise AppError("Choose a single HOG with session TPM for accession rows.")
+    if "tpm_origin" in available:
+        # Count each gene, study and group once even if several accessions share a gene
+        # or a release repeats the same member under multiple contributing clusters.
+        row_id = "member_accession" if per_member else candidate_sql
+        locus = (
+            "member_accession" if per_member else "coalesce(nullif(gene_id, ''), member_accession)"
+        )
+        query = (
+            f"WITH labelled AS (SELECT CAST({row_id} AS VARCHAR) AS item, "
+            f"CAST({candidate_sql} AS VARCHAR) AS hog, {species_sql} AS plant, "
+            f"coalesce(nullif(trim(CAST({context_sql} AS VARCHAR)), ''), 'Unknown') AS label, "
+            f"{unit_sql} AS unit, {locus} AS locus, member_accession, experiment_accession, "
+            "sample_or_condition, expression_value, expression_positive, tpm_origin "
+            f"FROM {quote_identifier(relation)} WHERE " + " AND ".join(conditions)
+            + "), dedup AS (SELECT *, row_number() OVER (PARTITION BY item, hog, plant, "
+            "label, unit, locus, experiment_accession, sample_or_condition, expression_value "
+            "ORDER BY member_accession) AS copy_number FROM labelled) "
+            "SELECT item AS candidate_id, hog AS primary_group_id, plant AS species, "
+            "label AS context_label, unit AS expression_unit, "
+            "median(expression_value) FILTER (WHERE copy_number=1) AS median_expression, "
+            "count(*) FILTER (WHERE copy_number=1) AS context_row_count, "
+            "count(DISTINCT member_accession) AS mapped_member_count, "
+            "avg(expression_positive::INT) FILTER (WHERE copy_number=1) "
+            "AS positive_context_fraction, "
+            "string_agg(DISTINCT tpm_origin, ' + ' ORDER BY tpm_origin) AS tpm_origin, "
+            "string_agg(DISTINCT experiment_accession, ' | ' ORDER BY experiment_accession) "
+            "AS studies FROM dedup GROUP BY ALL ORDER BY 1, 3, 4 "
+            f"LIMIT {int(maximum_cells)}"
+        )
+        return connection.execute(query, parameters).fetchdf()
     query = (
         "SELECT "
         f"CAST({candidate_sql} AS VARCHAR) AS candidate_id, "
@@ -982,6 +1017,8 @@ def collect_expression_profile_rows(
         column
         for column in (
             candidate_column,
+            "tpm_origin",
+            "tpm_source",
             "primary_group_type",
             "primary_group_id",
             "cluster_id",
@@ -1409,6 +1446,9 @@ def default_columns(section: str, available: Sequence[str]) -> list[str]:
             "domain_unavailable_species",
         ),
         "expression": (
+            "tpm_origin",
+            "tpm_source",
+            "primary_group_id",
             "cluster_id",
             "member_accession",
             "species_column",

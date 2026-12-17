@@ -41,8 +41,8 @@ omit = ["*/__main__.py"]
 
 [tool.coverage.report]
 show_missing = true
-fail_under = 90
-precision = 2
+fail_under = 95.001
+precision = 3
 
 [tool.pycodestyle]
 max-line-length = 100

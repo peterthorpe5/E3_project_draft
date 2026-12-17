@@ -5,6 +5,9 @@ integration and reporting software for the PT_E3_6 / ARIA plant E3 project. The 
 independently testable, but `e3_end_to_end_workflow` joins them into one restartable Snakemake
 workflow.
 
+See [RNA-seq recovery and HOG medoids](E3_EXPRESSION_AND_MEDOIDS.md) to check missing
+gene links, prepare a fresh expression manifest, inspect reference choices or export medoids.
+
 The standalone `diamond_clust_benchmark` package extends the discovery
 engine's DIAMOND, Snakemake and Slurm conventions to test whether alternative
 database-building/clustering strategies achieve the project's internal 10%

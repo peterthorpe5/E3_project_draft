@@ -37,7 +37,7 @@ python -m pycodestyle src tests --max-line-length=100
 python -m pydocstyle src/e3workflow
 python -m coverage erase
 python -m coverage run --branch -m pytest -q "${SCRIPT_DIR}/tests"
-python -m coverage report --fail-under=90
+python -m coverage report --fail-under=95.001
 bash -n \
     run_e3_end_to_end.sh \
     submit_e3_end_to_end.sh \

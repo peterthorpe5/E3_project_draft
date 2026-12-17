@@ -197,12 +197,17 @@ def scoped_expression(*, schema: Schema, scope: str, term: str) -> dict[str, Res
             or c
             not in {"cluster_id", "primary_group_id", "primary_group_type", "member_identifier"}
         ]
+        if "tpm_origin" in columns:
+            leading = [k for k in ("tpm_origin", "tpm_source") if k in columns]
+            columns = leading + [k for k in columns if k not in leading]
         projection = ", ".join(map(quote_identifier, columns))
         queries[source] = ResourceQuery(
             name=source,
             parameters=tuple(parameters),
             sql=f"SELECT DISTINCT {projection} FROM {quote_identifier(source)} "
-            f"WHERE ({' OR '.join(predicates)})",
+            f"WHERE ({' OR '.join(predicates)})"
+            + (" ORDER BY tpm_origin, species_column, member_accession" if "tpm_origin" in cols
+               else ""),
         )
     return queries
 

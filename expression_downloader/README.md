@@ -1,5 +1,17 @@
 # E3AtlasDuckplyr
 
+For missing plant TPM profiles in an existing E3 DuckDB, see
+[recover by HOG or in bulk](../E3_EXPRESSION_AND_MEDOIDS.md).
+The targeted downloader reads a separate catalogue of processed Atlas and GEO
+studies. It can add linked genes and measurements to a new Stage 07 manifest.
+The recovery catalogue in [baseline_tpm.tsv](inst/extdata/baseline_tpm.tsv)
+records the species, study accessions, input URLs and SHA-256 checksums.
+EMBL-EBI Expression Atlas and NCBI GEO provide the TPM values. UniProtKB and
+the Ensembl Plants peptide references help link proteins to genes.
+A recovery command that lacks a required offline file exits with code 3.
+Populate the specified cache or rerun with `--fetch-public` to allow public
+requests. The app offers the same choice after an offline lookup.
+
 Version 0.5.0 is the corrected, Python-first Expression Atlas acquisition and
 normalisation package for the E3 resource. R/duckplyr remains available for
 lazy downstream queries, but raw expression parsing and database publication
@@ -43,10 +55,11 @@ The contract is intentionally strict:
 - database publication is atomic and a failed forced rebuild preserves the
   previous database.
 
-The workflow, not the importer, applies the biological positivity rules. The
-recorded production rules are median TPM/FPKM `>= 0.5`, at least 50% positive
-contexts for a mapped gene, and expression support in at least 80% of assessed
-target species.
+The updated workflow uses measured TPM contexts for the positivity rule.
+In the manuscript settings, a context requires a median of at least 0.5 TPM.
+At least half of a mapped gene's measured TPM contexts must pass. The group
+requires support in at least 80% of assessed target species. FPKM values retain
+their own units for inspection and never enter the TPM denominator.
 
 ## Required raw files
 

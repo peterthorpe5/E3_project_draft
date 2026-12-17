@@ -40,7 +40,10 @@ def resource_schema(*, connection: duckdb.DuckDBPyConnection) -> dict[str, tuple
     """
     rows = connection.execute(
         "SELECT table_name, column_name FROM information_schema.columns "
-        "WHERE table_schema = 'main' ORDER BY lower(table_name), table_name, ordinal_position"
+        "WHERE table_schema = 'main' "
+        "QUALIFY dense_rank() OVER (PARTITION BY table_name "
+        "ORDER BY (table_catalog = 'temp') DESC) = 1 "
+        "ORDER BY lower(table_name), table_name, ordinal_position"
     ).fetchall()
     schema: dict[str, list[str]] = {}
     for relation, column in rows:

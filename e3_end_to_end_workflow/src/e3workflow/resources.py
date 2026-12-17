@@ -22,7 +22,10 @@ RESOURCE_COLUMNS = (
 )
 
 EXPRESSION_RESOURCE_TYPES = frozenset(
-    {"atlas_expression_long", "atlas_sample_metadata_long", "atlas_sample_metadata_wide"}
+    {
+        "atlas_expression_long", "atlas_sample_metadata_long",
+        "atlas_sample_metadata_wide", "protein_gene_xref",
+    }
 )
 LIGANDABILITY_DATASETS = frozenset(
     {

@@ -902,6 +902,12 @@ def build_expression_heatmap_figure(
         (str(row.candidate_id), str(row.display_context)): int(row.context_row_count)
         for row in prepared.itertuples()
     }
+    origins = {
+        (str(row.candidate_id), str(row.display_context)): (
+            getattr(row, "tpm_origin", "Release"), getattr(row, "studies", "")
+        )
+        for row in prepared.itertuples()
+    }
     z_values = [
         [value_lookup.get((candidate, context)) for context in column_order]
         for candidate in row_order
@@ -911,6 +917,7 @@ def build_expression_heatmap_figure(
             [
                 raw_lookup.get((candidate, context)),
                 count_lookup.get((candidate, context), 0),
+                *origins.get((candidate, context), ("", "")),
             ]
             for context in column_order
         ]
@@ -933,7 +940,8 @@ def build_expression_heatmap_figure(
             hovertemplate=(
                 "Candidate: %{y}<br>Species / context: %{x}<br>"
                 f"Median {unit}: %{{customdata[0]:.4g}}<br>"
-                "Contributing rows: %{customdata[1]}<extra></extra>"
+                "Contributing rows: %{customdata[1]}<br>"
+                "Origin: %{customdata[2]}<br>%{customdata[3]}<extra></extra>"
             ),
             hoverongaps=False,
         )

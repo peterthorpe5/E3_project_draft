@@ -3,6 +3,8 @@
 
 set -Eeuo pipefail
 
+APP_DIR="$(cd -- "$(dirname -- "$0")" && pwd -P)"
+PYTHON="python"
 RESOURCE_DUCKDB=""
 RESOURCE_PARQUET=""
 RESOURCE_RUN_DIR=""
@@ -21,6 +23,7 @@ usage() {
 Usage: run_e3_python_app.sh RESOURCE_OPTION [options]
 
 Options:
+  --python PATH              Python interpreter to check and launch (default: python).
   --resource-duckdb PATH     Integrated/source-first DuckDB.
   --resource-parquet PATH    Single candidate master-results Parquet.
   --resource-run-dir PATH    Current workflow run containing stage Parquets.
@@ -40,6 +43,7 @@ EOF
 
 while (($#)); do
     case "$1" in
+        --python) PYTHON="$2"; shift 2 ;;
         --resource-duckdb) RESOURCE_DUCKDB="$2"; shift 2 ;;
         --resource-parquet) RESOURCE_PARQUET="$2"; shift 2 ;;
         --resource-run-dir) RESOURCE_RUN_DIR="$2"; shift 2 ;;
@@ -65,7 +69,9 @@ SOURCE_COUNT="0"
     printf 'ERROR: choose exactly one resource source option.\n' >&2
     exit 2
 }
-COMMAND=(e3-python-app --max-rows "${MAX_ROWS}"
+export PYTHONPATH="${APP_DIR}/src"
+"${PYTHON}" "${APP_DIR}/src/e3app/dependencies.py"
+COMMAND=("${PYTHON}" -m e3app --max-rows "${MAX_ROWS}"
     --host "${HOST}" --port "${PORT}")
 [[ -n "${RESOURCE_DUCKDB}" ]] && COMMAND+=(--resource-duckdb "${RESOURCE_DUCKDB}")
 [[ -n "${RESOURCE_PARQUET}" ]] && COMMAND+=(--resource-parquet "${RESOURCE_PARQUET}")

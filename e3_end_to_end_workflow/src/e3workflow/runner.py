@@ -307,9 +307,10 @@ def _summarise_protein_fasta(path: Path) -> tuple[int, int]:
                             f"FASTA record {current_identifier!r} has no residues at "
                             f"{path}:{line_number}"
                         )
-                    identifier = line[1:].split(maxsplit=1)[0]
-                    if not identifier:
+                    fields = line[1:].split(maxsplit=1)
+                    if not fields:
                         raise StageError(f"Empty FASTA identifier at {path}:{line_number}")
+                    identifier = fields[0]
                     if identifier in identifiers:
                         raise StageError(
                             f"Duplicate FASTA identifier {identifier!r} at {path}:{line_number}"

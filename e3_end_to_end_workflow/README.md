@@ -1,5 +1,10 @@
 # E3 end-to-end workflow
 
+See [recover missing RNA-seq measurements](../E3_EXPRESSION_AND_MEDOIDS.md)
+for an additive Stage 07 manifest. The expression summary retains the total
+context count and records `tpm_context_count` as the denominator for TPM support.
+FPKM-only measurements have no TPM call.
+
 Version `0.17.0` adds configurable LoL-align comparisons alongside or in place of TM-align,
 including both plant-only and human/plant structural tasks. See
 [LoL-align configuration, installation and score interpretation](docs/LOLALIGN.md).

@@ -218,6 +218,9 @@ from e3app.terminal_sequences import (
     terminal_member_fasta_frame,
     terminal_sequence_capability,
 )
+from e3app.hog_roles import show_roles
+from e3app.tpm_overlay import FOCUS
+from e3app.tpm_recovery import show_session
 from e3app.resource_browser import render_all_results, render_resource_search, source_identity
 from e3app.visualisations import (
     ALL_FINAL_GATE_GROUPS,
@@ -3021,6 +3024,10 @@ def _render_structural_superposition(
         f"— {mobile_species}  \n"
         f"**Recorded aligner:** {comparison['alignment_tool']}"
     )
+    st.caption(
+        "This fixed model defines the 3D coordinate frame. Discovery seeds, the first "
+        "member for inspection and the whole-HOG sequence medoid serve separate purposes."
+    )
     pair_members = {
         role: (str(comparison[f"{role}_accession"]), str(comparison[f"{role}_species"]))
         for role in ("reference", "mobile")
@@ -3795,7 +3802,13 @@ def _render_expression_section(
                 "again to narrow this table. The heatmap also has its own selection."
             ),
         )
-        st.caption("These filters are independent of the exact lookup.")
+        if FOCUS in st.session_state:
+            st.caption(
+                "The latest recovered HOG is preselected. Clear the search to see all groups. "
+                "Recovered measurements appear first."
+            )
+        else:
+            st.caption("These filters are independent of the exact lookup.")
         if not has_tissues:
             _render_section(connection=connection, config=config, section="expression")
             return
@@ -3817,7 +3830,7 @@ def _render_expression_table(*, connection: object, config: AppConfig, relation:
     st.caption("Table downloads contain the displayed rows and columns.")
     st.markdown("#### Candidate expression by tissue and biological context")
     st.caption(
-        "Each row links a member to its Atlas gene and experimental condition. Read the "
+        "Each row links a member to its gene and experimental condition. Read the "
         "recorded statistic, expression unit and positivity flag together. The workflow "
         "prefers TPM where available and uses FPKM for experiments that only report FPKM."
     )
@@ -3856,7 +3869,7 @@ def _render_expression_table(*, connection: object, config: AppConfig, relation:
     with filter_three:
         search_text = st.text_input(
             "Group, accession or gene(s)",
-            value="",
+            value=st.session_state.get(FOCUS, ""),
             key="expression_context_search",
             help=(
                 "Enter one identifier/name or paste up to 50 values separated "
@@ -5171,6 +5184,10 @@ def _render_within_hog_ranking(
         summary.first_member,
         help=summary.first_member_status,
     )
+    show_roles(
+        connection=connection, hog=str(selected_hog), identity=source_identity(config=config),
+        first=summary.first_member if summary.structurally_assessed_count else "None assessed",
+    )
     selected_overview = hogs.loc[hogs["hog_id"].eq(selected_hog)].iloc[0]
     total_members = int(selected_overview["hog_member_count"])
     try:
@@ -5499,10 +5516,14 @@ def _render_expression_heatmap(
         rank_column=rank_column,
     )
     selected_row = _linked_candidate_row(frame, selected_key)
-    linked_value = str(selected_row.get(link_column, "")).strip()
+    linked_value = str(selected_row.get(link_column, "")).strip() if selected_key else ""
+    focus = st.session_state.get(FOCUS) if link_column == "primary_group_id" else None
+    if focus and focus not in options:
+        options.append(focus)
+        labels[focus] = focus
     candidate_key = f"{key_prefix}_heatmap_candidates"
-    current = list(st.session_state.get(candidate_key, []))
-    if linked_value and linked_value not in current:
+    current = list(st.session_state.get(candidate_key, [focus] if focus else []))
+    if linked_value and linked_value not in current and not focus:
         current = [linked_value, *current]
     if not current:
         current = options[: min(10, len(options))]
@@ -5541,6 +5562,25 @@ def _render_expression_heatmap(
     if not contexts or not units:
         st.info("This expression relation lacks context labels or expression units.")
         return
+    per_member = False
+    if focus:
+        st.caption(
+            "Recovered TPM is included. The group median counts each gene once per study "
+            "and assay group. Hover over a cell for its source. Choose one HOG to see "
+            "accession rows. A shared gene can supply the same TPM to several proteins."
+        )
+        if len(selected_candidates) == 1:
+            per_member = st.radio(
+                "Heatmap rows",
+                ["Candidate group", "Protein accession"],
+                horizontal=True, key=f"{key_prefix}_heatmap_rows",
+                help="Compare the median across genes or show one row per protein accession.",
+            ) == "Protein accession"
+        if "TPM" in units:
+            units = ["TPM", *(u for u in units if u != "TPM")]
+        if "expression_context" in contexts:
+            contexts.remove("expression_context")
+            contexts.insert(0, "expression_context")
     control_one, control_two, control_three, control_four = st.columns(4)
     with control_one:
         context_column = st.selectbox(
@@ -5579,6 +5619,7 @@ def _render_expression_heatmap(
         relation=expression_relation,
         candidate_column=link_column,
         candidate_ids=selected_candidates,
+        per_member=per_member,
         context_column=context_column,
         expression_unit=expression_unit,
         species=species,
@@ -5590,6 +5631,9 @@ def _render_expression_heatmap(
         cells=cells,
         log_transform=log_transform,
     )
+    if per_member:
+        figure.update_yaxes(title="Protein accession")
+        figure.update_layout(height=min(2000, 240 + 21 * cells["candidate_id"].nunique()))
     st.plotly_chart(
         figure,
         width="stretch",
@@ -6274,6 +6318,8 @@ def render_app() -> None:
                         _render_method_annotation(tab_name=selected_page.title)
                 else:
                     _render_tab_help(tab_name=selected_page.title)
+            if selected_page.title in {"Expression", "Visual explorer"}:
+                show_session(connection=connection, config=config)
             page_renderers[selected_page.title]()
     except AppError as exc:
         LOGGER.exception("The E3 application could not render")

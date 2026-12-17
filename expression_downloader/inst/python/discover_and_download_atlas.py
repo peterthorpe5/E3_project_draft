@@ -1269,10 +1269,11 @@ def check_remote_file(
             if status_code < 400 and remote_bytes is not None and remote_bytes > 0:
                 return True, True, status_code, remote_bytes, "HEAD"
 
-            if status_code >= 400:
+            if status_code >= 400 and status_code not in {405, 501}:
                 return False, False, status_code, remote_bytes, "HEAD"
     except urllib.error.HTTPError as error:
-        return False, False, error.code, None, "HEAD"
+        if error.code not in {405, 501}:
+            return False, False, error.code, None, "HEAD"
     except Exception:
         pass
 
@@ -1352,8 +1353,11 @@ def download_file(
                 method="GET",
             )
             with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+                expected = getattr(response, "headers", {}).get("Content-Length")
                 with temporary_path.open(mode="wb") as handle:
                     shutil.copyfileobj(response, handle)
+            if isinstance(expected, str) and temporary_path.stat().st_size != int(expected):
+                raise OSError("Downloaded byte count differs from Content-Length")
 
             if local_file_is_usable(temporary_path, minimum_bytes):
                 temporary_path.replace(remote_file.local_path)

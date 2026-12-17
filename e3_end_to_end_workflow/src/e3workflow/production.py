@@ -141,6 +141,7 @@ EXPRESSION_SUMMARY_FIELDS = (
     "selected_expression_units",
     "expression_unit_count",
     "context_count",
+    "tpm_context_count",
     "positive_context_count",
     "positive_context_fraction",
     "minimum_context_expression_value",
@@ -559,8 +560,10 @@ def _load_annotation_manifest(path: Path) -> tuple[dict[str, dict[str, Any]], li
     return payloads, inventory
 
 
-def _domain_group_members(config: WorkflowConfig) -> list[dict[str, Any]]:
-    """Return target-species members of each selected candidate OrthoFinder group."""
+def _domain_group_members(
+    config: WorkflowConfig, *, extra_species: Iterable[str] = ()
+) -> list[dict[str, Any]]:
+    """Return selected members, optionally expanding only the expression lookup."""
     orthology_root = config.run_root / "05_orthology"
     mapping = find_orthology_table(
         root=orthology_root,
@@ -581,7 +584,8 @@ def _domain_group_members(config: WorkflowConfig) -> list[dict[str, Any]]:
         selected=selected,
         orthogroup_membership=orthogroups,
         hierarchical_membership=hierarchical,
-        target_species=config.analysis.prioritisation.target_species,
+        target_species=tuple(sorted(set(config.analysis.prioritisation.target_species)
+                                    .union(extra_species))),
     )
     if not members:
         raise StageError("Selected OrthoFinder groups contain no configured target-species members")
@@ -889,7 +893,10 @@ def build_candidate_aliases(
 ) -> list[dict[str, str]]:
     """Build audited protein/gene aliases from the inherited SQLite authority."""
     requested = set(accessions)
-    connection = sqlite3.connect(f"file:{Path(sqlite_path).resolve()}?mode=ro", uri=True)
+    try:
+        connection = sqlite3.connect(Path(sqlite_path).resolve().as_uri() + "?mode=ro", uri=True)
+    except sqlite3.Error as exc:
+        raise StageError(f"Cannot open inherited SQLite authority: {exc}") from exc
     try:
         table, columns = _find_e3_sqlite_table(connection=connection)
         selected = ["entry", "gene_names", "organism"]
@@ -950,6 +957,54 @@ def build_candidate_aliases(
     return [unique[key] for key in sorted(unique)]
 
 
+def verified_gene_aliases(
+    *, manifest_records: Sequence[Mapping[str, str]], accessions: Iterable[str]
+) -> list[dict[str, str]]:
+    """Validate same-species gene bridges before matching to the measured subset.
+
+    Args:
+        manifest_records: Resources with checksums already verified by the workflow.
+        accessions: Selected proteins for this run.
+
+    Returns:
+        Tier-zero aliases. Two genes for one protein invalidate the supplement
+        even if only one gene occurs in an expression matrix.
+    """
+    requested = set(accessions)
+    genes: dict[tuple[str, str], str] = {}
+    aliases = []
+    for resource in manifest_records:
+        if resource["resource_type"] != "protein_gene_xref":
+            continue
+        try:
+            with duckdb.connect() as db:
+                rows = db.execute(
+                    "SELECT DISTINCT species_column, accession, gene_id, method, evidence "
+                    "FROM read_parquet(?, hive_partitioning=false)",
+                    [resource["path"]],
+                ).fetchall()
+        except duckdb.Error as exc:
+            raise StageError(f"Invalid protein_gene_xref: {exc}") from exc
+        if not rows:
+            raise StageError("Empty protein_gene_xref")
+        for values in rows:
+            if not all(isinstance(v, str) and v.strip() for v in values):
+                raise StageError("Missing protein_gene_xref identifier or evidence")
+            species, accession, gene, method, evidence = (v.strip() for v in values)
+            if species != resource["species_column"] or ";" in gene:
+                raise StageError("Invalid species partition or gene in protein_gene_xref")
+            accession = accession.upper()
+            if genes.setdefault((species.upper(), accession), gene) != gene:
+                raise StageError(f"Conflicting protein_gene_xref for {species} {accession}")
+            if accession in requested:
+                aliases.append({
+                    "candidate_accession": accession, "species_column": species,
+                    "identifier_type": "verified_gene_id", "identifier_value": gene,
+                    "mapping_tier": "0", "source_table": f"{method} | {evidence}",
+                })
+    return aliases
+
+
 def build_group_member_aliases(
     *, members: Sequence[Mapping[str, Any]], sqlite_aliases: Sequence[Mapping[str, str]]
 ) -> list[dict[str, str]]:
@@ -988,6 +1043,9 @@ def build_group_member_aliases(
                 ("uniprot_accession", accession, "2", "orthofinder_membership")
             )
         for alias in sqlite_by_accession.get(accession, []):
+            species = str(alias.get("species_column", "")).strip()
+            if species and species.casefold() != common["species_column"].casefold():
+                continue
             candidate_aliases.append(
                 (
                     str(alias["identifier_type"]),
@@ -1018,7 +1076,7 @@ def build_group_member_aliases(
             row["species_column"],
             row["identifier_value"].upper(),
         ): row
-        for row in records
+        for row in sorted(records, key=lambda r: -int(r["mapping_tier"]))
     }
     return [unique[key] for key in sorted(unique)]
 
@@ -1209,7 +1267,11 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
         raise StageError(
             "Expression resource manifest contains no atlas_expression_long files"
         )
-    members = _domain_group_members(config=config)
+    expression_species = {
+        r["species_column"] for r in manifest_records
+        if r["resource_type"] == "atlas_expression_long"
+    }
+    members = _domain_group_members(config=config, extra_species=expression_species)
     selected_species = {
         str(member["species_column"]).strip()
         for member in members
@@ -1234,8 +1296,10 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
     sqlite_aliases = build_candidate_aliases(
         sqlite_path=sqlite_path, accessions=accessions
     )
+    verified = verified_gene_aliases(manifest_records=manifest_records, accessions=accessions)
+    LOGGER.info("Loaded %d verified accession to gene links", len(verified))
     aliases = build_group_member_aliases(
-        members=members, sqlite_aliases=sqlite_aliases
+        members=members, sqlite_aliases=[*sqlite_aliases, *verified]
     )
     member_counts = {
         "selected_group_count": len({row["cluster_id"] for row in members}),
@@ -1371,7 +1435,7 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
         invalid_unit_count = int(
             connection.execute(
                 "SELECT COUNT(*) FROM atlas_expression WHERE "
-                "upper(CAST(expression_unit AS VARCHAR)) NOT IN ('TPM', 'FPKM')"
+                "upper(coalesce(CAST(expression_unit AS VARCHAR), '')) NOT IN ('TPM', 'FPKM')"
             ).fetchone()[0]
         )
         if invalid_unit_count:
@@ -1444,7 +1508,8 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
         invalid_summary_count = int(
             connection.execute(
                 "SELECT COUNT(*) FROM atlas_expression_preferred WHERE "
-                "expression_value < 0 OR NOT isfinite(expression_value) OR "
+                "expression_value IS NULL OR expression_value < 0 OR "
+                "NOT isfinite(expression_value) OR trim(coalesce(gene_id, '')) = '' OR "
                 "CASE WHEN expression_summary_type = 'atlas_five_number_summary' THEN ("
                 "expression_value_statistic <> 'median' OR expression_minimum IS NULL OR "
                 "expression_lower_quartile IS NULL OR expression_median IS NULL OR "
@@ -1509,8 +1574,11 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
             "CAST(e.gene_name AS VARCHAR) AS gene_name "
             "FROM candidate_aliases a JOIN atlas_candidate_genes e "
             "ON e.species_key = upper(a.species_column) "
-            "AND (upper(e.gene_id) = upper(a.identifier_value) "
-            "OR upper(COALESCE(e.gene_name, '')) = upper(a.identifier_value))"
+            "AND (upper(e.gene_id) = upper(a.identifier_value) OR (a.mapping_tier > 0 "
+            "AND upper(COALESCE(e.gene_name, '')) = upper(a.identifier_value))) "
+            "WHERE a.mapping_tier = 0 OR NOT EXISTS (SELECT 1 FROM candidate_aliases v "
+            "WHERE v.mapping_tier = 0 AND v.member_accession = a.member_accession "
+            "AND v.species_column = a.species_column)"
         )
         mapping_query = (
             "WITH candidates AS (SELECT DISTINCT cluster_id, primary_group_type, "
@@ -1543,7 +1611,14 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
             "COALESCE(s.matched_gene_ids, '') AS matched_gene_ids, "
             "COALESCE(s.matched_gene_names, '') AS matched_gene_names, "
             "COALESCE(s.matched_aliases, '') AS matched_aliases, CASE "
+            "WHEN s.matched_gene_count IS NULL AND NOT EXISTS (SELECT 1 FROM "
+            "expression_unit_selection u WHERE u.species_key = upper(c.species_column)) "
+            "THEN 'no_expression_partition_for_species' "
+            "WHEN s.matched_gene_count IS NULL AND EXISTS (SELECT 1 FROM candidate_aliases v "
+            "WHERE v.mapping_tier = 0 AND v.member_accession = c.member_accession "
+            "AND v.species_column = c.species_column) THEN 'verified_gene_absent_from_matrix' "
             "WHEN s.matched_gene_count IS NULL THEN 'no_exact_identifier_or_gene_name_match' "
+            "WHEN s.matched_gene_count = 1 AND s.mapping_tier = 0 THEN 'verified_gene_id' "
             "WHEN s.matched_gene_count = 1 THEN 'unique_best_tier_exact_match' "
             "ELSE 'multiple_genes_at_best_mapping_tier' END AS reason "
             "FROM candidates c LEFT JOIN summaries s USING (cluster_id, primary_group_type, "
@@ -1568,11 +1643,16 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
             "string_agg(DISTINCT e.selected_expression_unit, ';' ORDER BY "
             "e.selected_expression_unit) AS selected_expression_units, "
             "COUNT(DISTINCT e.selected_expression_unit) AS expression_unit_count, "
-            "COUNT(*) AS context_count, COUNT(*) FILTER (WHERE e.expression_value >= "
+            "COUNT(*) AS context_count, COUNT(*) FILTER (WHERE "
+            "e.selected_expression_unit = 'TPM') AS tpm_context_count, "
+            "COUNT(*) FILTER (WHERE e.selected_expression_unit = 'TPM' "
+            "AND e.expression_value >= "
             f"{config.analysis.expression.minimum_expression_value}) AS positive_context_count, "
-            "COUNT(*) FILTER (WHERE e.expression_value >= "
+            "COUNT(*) FILTER (WHERE e.selected_expression_unit = 'TPM' "
+            "AND e.expression_value >= "
             f"{config.analysis.expression.minimum_expression_value})::DOUBLE / "
-            "NULLIF(COUNT(*), 0) AS positive_context_fraction, "
+            "NULLIF(COUNT(*) FILTER (WHERE e.selected_expression_unit = 'TPM'), 0) "
+            "AS positive_context_fraction, "
             "CASE WHEN COUNT(DISTINCT e.selected_expression_unit) = 1 THEN "
             "min(e.expression_value) ELSE NULL END AS minimum_context_expression_value, "
             "CASE WHEN COUNT(DISTINCT e.selected_expression_unit) = 1 THEN "
@@ -1595,15 +1675,17 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
             "COALESCE(e.expression_unit_count, 0) ELSE NULL END AS expression_unit_count, "
             "CASE WHEN m.mapping_status = 'MAPPED_UNIQUE' THEN COALESCE(e.context_count, 0) "
             "ELSE NULL END AS context_count, CASE WHEN m.mapping_status = 'MAPPED_UNIQUE' "
-            "THEN COALESCE(e.positive_context_count, 0) ELSE NULL END AS "
+            "THEN COALESCE(e.tpm_context_count, 0) ELSE NULL END AS tpm_context_count, "
+            "CASE WHEN e.tpm_context_count > 0 THEN e.positive_context_count ELSE NULL END AS "
             "positive_context_count, e.positive_context_fraction, "
             "e.minimum_context_expression_value, e.maximum_expression_value, "
             "e.median_expression_value, CASE WHEN m.mapping_status <> 'MAPPED_UNIQUE' OR "
-            "e.context_count IS NULL THEN NULL WHEN e.positive_context_fraction >= "
+            "COALESCE(e.tpm_context_count, 0) = 0 THEN NULL WHEN e.positive_context_fraction >= "
             f"{config.analysis.expression.broad_positive_fraction} THEN true ELSE false END "
             "AS broad_expression_supported, CASE WHEN m.mapping_status <> 'MAPPED_UNIQUE' "
             "THEN m.mapping_status WHEN e.context_count IS NULL THEN "
-            "'NO_EXPRESSION_RECORDS' WHEN e.positive_context_fraction >= "
+            "'NO_EXPRESSION_RECORDS' WHEN e.tpm_context_count = 0 THEN 'NO_TPM_CONTEXTS' "
+            "WHEN e.positive_context_fraction >= "
             f"{config.analysis.expression.broad_positive_fraction} THEN "
             "'BROAD_EXPRESSION_SUPPORTED' ELSE 'LIMITED_OR_ZERO_EXPRESSION' END AS "
             "evidence_status FROM candidate_mapping m LEFT JOIN evidence e USING "
@@ -1647,8 +1729,10 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
             "CAST(e.expression_median AS DOUBLE) AS expression_median, "
             "CAST(e.expression_upper_quartile AS DOUBLE) AS expression_upper_quartile, "
             "CAST(e.expression_maximum AS DOUBLE) AS expression_maximum, "
+            "CASE WHEN e.selected_expression_unit = 'TPM' THEN "
             "CAST(e.expression_value AS DOUBLE) >= "
-            f"{config.analysis.expression.minimum_expression_value} AS expression_positive "
+            f"{config.analysis.expression.minimum_expression_value} ELSE NULL END "
+            "AS expression_positive "
             "FROM unique_mapping m JOIN atlas_expression_preferred e ON "
             "upper(CAST(e.species_column AS VARCHAR)) = "
             "upper(m.species_column) AND upper(CAST(e.gene_id AS VARCHAR)) = "
@@ -1802,8 +1886,8 @@ def run_expression_stage(*, config: WorkflowConfig, stage_root: Path) -> None:
                 ),
                 "interpretation": (
                     "Atlas five-number summaries are represented by their median expression "
-                    "level; TPM is selected per experiment with FPKM only as a recorded "
-                    "fallback; contexts are counted once and tissue absence remains unavailable"
+                    "level. Only measured TPM contexts contribute to RNA support. "
+                    "FPKM is retained for inspection. Missing measurements remain unknown."
                 ),
             }
         ],
